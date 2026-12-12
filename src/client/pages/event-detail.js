@@ -1,4 +1,5 @@
 import { SOURCE_LABELS } from "../../shared/schema.js";
+import { withBase } from "../base-path.js";
 import { fetchEventDetail } from "../api.js";
 import { escapeHtml } from "../components/layout.js";
 
@@ -62,9 +63,9 @@ export async function renderEventDetailPage(mainEl, { params }) {
   mainEl.innerHTML = `
     <div class="section-block" style="margin-top:24px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
-        <a href="/" data-link class="btn-pill-outline">&larr; Terug naar overzicht</a>
+        <a href="${withBase("/")}" data-link class="btn-pill-outline">&larr; Terug naar overzicht</a>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <a href="/motorkap" data-link class="btn-pill-dark">Bekijk in 3D Motorkap</a>
+          <a href="${withBase("/motorkap")}" data-link class="btn-pill-dark">Bekijk in 3D Motorkap</a>
         </div>
       </div>
 

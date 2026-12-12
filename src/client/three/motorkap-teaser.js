@@ -1,4 +1,5 @@
 import { computeCox, CURRENT_DRIVERS } from "../../shared/risk-engine.js";
+import { withBase } from "../base-path.js";
 import { createMotorkapScene } from "./motorkap-scene.js";
 
 function injectTeaserStyles() {
@@ -327,7 +328,7 @@ export function mountMotorkapTeaser(containerEl, { onOpenFull, mode = "news", gr
       abortController.abort();
     }
     abortController = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const url = `/api/v1/motorkap?group=${encodeURIComponent(currentGroup)}&mode=${encodeURIComponent(currentMode)}`;
+    const url = withBase(`/api/v1/motorkap?group=${encodeURIComponent(currentGroup)}&mode=${encodeURIComponent(currentMode)}`);
 
     try {
       const res = await fetch(url, abortController ? { signal: abortController.signal } : undefined);

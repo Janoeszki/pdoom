@@ -1,8 +1,11 @@
+import { stripBase, withBase } from "./base-path.js";
+
 /**
  * Match a normalized pathname against all supported p-doom.be SPA routes.
  */
 export function matchRoute(rawPathname) {
-  const clean = (rawPathname || "/").replace(/\/+$/, "") || "/";
+  const stripped = stripBase(rawPathname || "/");
+  const clean = stripped.replace(/\/+$/, "") || "/";
 
   if (clean === "/") return { name: "home", params: {} };
   if (clean === "/motorkap") return { name: "motorkap", params: {} };
@@ -53,7 +56,8 @@ export function createRouter({ onRoute }) {
 
   function navigate(targetPath, options = {}) {
     const url = new URL(targetPath, window.location.origin);
-    const nextFull = url.pathname + url.search;
+    const logicalPath = stripBase(url.pathname);
+    const nextFull = withBase(logicalPath) + url.search;
     const curFull = window.location.pathname + window.location.search;
     if (nextFull !== curFull) {
       if (options.replace) {
@@ -65,7 +69,7 @@ export function createRouter({ onRoute }) {
     if (!options.skipScroll) {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
-    return resolve(url.pathname, url.search);
+    return resolve(logicalPath, url.search);
   }
 
   function handlePopState() {

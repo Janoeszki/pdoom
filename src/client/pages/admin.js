@@ -1,4 +1,5 @@
 import { THEMES } from "../../shared/schema.js";
+import { fullUrl, withBase } from "../base-path.js";
 import {
   fetchAdminSession,
   loginAdmin,
@@ -381,7 +382,7 @@ export async function renderAdminPage(mainEl) {
               ${events.map((ev) => `
                 <tr>
                   <td>
-                    <a href="/gebeurtenis/${encodeURIComponent(ev.slug)}" data-link style="font-weight:700;">${escapeHtml(ev.title_nl)}</a>
+                    <a href="${withBase("/gebeurtenis/" + encodeURIComponent(ev.slug))}" data-link style="font-weight:700;">${escapeHtml(ev.title_nl)}</a>
                     <div class="mono" style="font-size:11.5px; color:var(--color-basic-5);">${escapeHtml(fmtDate(ev.occurred_at))} · Zekerheid ${Math.round(Number(ev.confidence || 0) * 100)}%</div>
                   </td>
                   <td class="mono">${ev.gov_score} / ${ev.zoo_score} / ${ev.mier_score} / ${ev.doom_score}</td>
@@ -440,8 +441,7 @@ export async function renderAdminPage(mainEl) {
               <thead><tr><th>Groep</th><th>Prior N0</th><th>Acties</th></tr></thead>
               <tbody>
                 ${groups.map((g) => {
-                  const origin = typeof window !== "undefined" ? window.location.origin : "https://p-doom.be";
-                  const stemUrl = `${origin}/stem/${encodeURIComponent(g.slug)}`;
+                  const stemUrl = fullUrl(`/stem/${encodeURIComponent(g.slug)}`);
                   return `
                     <tr>
                       <td>
@@ -450,7 +450,7 @@ export async function renderAdminPage(mainEl) {
                       </td>
                       <td class="mono">${g.prior_n0_override || 50}</td>
                       <td style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <a class="chip-btn" href="/stem/${encodeURIComponent(g.slug)}/live" data-link style="text-decoration:none;">Klasbord</a>
+                        <a class="chip-btn" href="${withBase("/stem/" + encodeURIComponent(g.slug) + "/live")}" data-link style="text-decoration:none;">Klasbord</a>
                         <button type="button" class="chip-btn" data-grp-poster="${escapeHtml(g.slug)}" data-grp-title="${escapeHtml(g.title)}" data-grp-url="${escapeHtml(stemUrl)}">QR-poster PNG</button>
                         ${g.slug !== "algemeen" ? `<button type="button" class="chip-btn" style="color:var(--color-accent-1);" data-grp-del="${g.id}">Verwijder</button>` : ""}
                       </td>

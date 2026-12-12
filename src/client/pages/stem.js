@@ -1,5 +1,6 @@
 import { THEMES } from "../../shared/schema.js";
 import { MODEL } from "../../shared/risk-engine.js";
+import { withBase } from "../base-path.js";
 import {
   fetchDashboard,
   fetchVoteGroups,
@@ -156,8 +157,8 @@ export async function renderStemPage(mainEl, { params, navigate, appState }) {
 
         <div style="margin-top:18px; display:flex; gap:10px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a class="btn-pill-dark" href="/stem/${encodeURIComponent(group.slug)}/live" data-link>Open Klasbord &amp; QR</a>
-            <a class="btn-pill-outline" href="/" data-link>Bekijk op homepage</a>
+            <a class="btn-pill-dark" href="${withBase("/stem/" + encodeURIComponent(group.slug) + "/live")}" data-link>Open Klasbord &amp; QR</a>
+            <a class="btn-pill-outline" href="${withBase("/")}" data-link>Bekijk op homepage</a>
           </div>
           <button id="stemNewVoterBtn" type="button" class="chip-btn" title="Genereer een nieuwe kiezer-token voor een klasgenoot op hetzelfde toestel">
             Demo: nieuwe kiezer
@@ -258,7 +259,7 @@ export async function renderStemPage(mainEl, { params, navigate, appState }) {
           <div class="qr-card">
             <h2 class="display" style="font-size:30px; margin:0 0 8px;">Stemgroep niet gevonden</h2>
             <p style="color:var(--color-basic-5);">${escapeHtml(err.message)}</p>
-            <a href="/stem/algemeen" data-link class="btn-pill">Naar Algemeen Publiek</a>
+            <a href="${withBase("/stem/algemeen")}" data-link class="btn-pill">Naar Algemeen Publiek</a>
           </div>
         `;
       }

@@ -1,4 +1,5 @@
 import { MODEL } from "../../shared/risk-engine.js";
+import { fullUrl } from "../base-path.js";
 import { escapeHtml, showToast } from "./layout.js";
 
 function getNuanceLabel(nuance) {
@@ -42,10 +43,9 @@ export function buildSharePayload({ group, cox, bayes, votes, voteRecord }) {
 
   const modelDoomPct = `${(cox.probs.doom * 100).toFixed(1)}%`;
   const t50 = bayes.t50.toFixed(1);
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://p-doom.be";
   const shareRoute = `/share/${userVote === "ja" ? "ja" : "nee"}?group=${encodeURIComponent(groupSlug)}${userNuance ? `&nuance=${encodeURIComponent(userNuance)}` : ""}`;
-  const shareUrl = `${origin}${shareRoute}`;
-  const stemUrl = `${origin}/stem/${encodeURIComponent(groupSlug)}`;
+  const shareUrl = fullUrl(shareRoute);
+  const stemUrl = fullUrl(`/stem/${encodeURIComponent(groupSlug)}`);
   const hashtags = "#pdoom #pzoo #AI #SyntraPXL";
 
   const baseText =

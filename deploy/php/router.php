@@ -1,0 +1,778 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/risk_engine.php';
+require_once __DIR__ . '/snapshot.php';
+require_once __DIR__ . '/search.php';
+require_once __DIR__ . '/voting.php';
+require_once __DIR__ . '/pipeline.php';
+
+function pdoom_json(mixed $data, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, max-age=0');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function pdoom_read_json_body(): array
+{
+    $raw = file_get_contents('php://input');
+    if ($raw === false || trim($raw) === '') {
+        return [];
+    }
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function pdoom_escape_xml(string $s): string
+{
+    return htmlspecialchars($s, ENT_QUOTES | ENT_XML1, 'UTF-8');
+}
+
+function pdoom_admin_create_token(array $config): string
+{
+    $exp = time() + 12 * 3600;
+    $payload = base64_encode(json_encode(['role' => 'admin', 'exp' => $exp]));
+    $sig = hash_hmac('sha256', $payload, $config['sessionSecret']);
+    return $payload . '.' . $sig;
+}
+
+function pdoom_admin_read_session(array $config): ?array
+{
+    $raw = $_COOKIE['pdoom_admin_session'] ?? '';
+    if (!is_string($raw) || !str_contains($raw, '.')) {
+        return null;
+    }
+    [$payload, $sig] = explode('.', $raw, 2);
+    $expected = hash_hmac('sha256', $payload, $config['sessionSecret']);
+    if (!hash_equals($expected, $sig)) {
+        return null;
+    }
+    $decoded = json_decode((string) base64_decode($payload, true), true);
+    if (!is_array($decoded) || ($decoded['role'] ?? '') !== 'admin' || (int) ($decoded['exp'] ?? 0) < time()) {
+        return null;
+    }
+    return $decoded;
+}
+
+function pdoom_admin_verify_password(string $input, string $expected): bool
+{
+    if ($input === '' || $expected === '') {
+        return false;
+    }
+    return hash_equals(hash('sha256', $expected, true), hash('sha256', $input, true));
+}
+
+function pdoom_set_admin_cookie(string $token, string $cookiePath, int $ttl): void
+{
+    setcookie('pdoom_admin_session', $token, [
+        'expires' => $ttl > 0 ? time() + $ttl : time() - 3600,
+        'path' => $cookiePath !== '' ? $cookiePath : '/',
+        'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function pdoom_slugify_milestone(string $text): string
+{
+    $lower = mb_strtolower(trim($text), 'UTF-8');
+    $trans = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $lower);
+    if ($trans !== false) {
+        $lower = $trans;
+    }
+    $clean = preg_replace('/[^a-z0-9]+/', '-', $lower) ?? '';
+    $clean = substr(trim($clean, '-'), 0, 48);
+    return $clean !== '' ? $clean : 'm-' . dechex(time());
+}
+
+function pdoom_clamp_delta(mixed $val): float
+{
+    if (!is_numeric($val)) {
+        return 0.0;
+    }
+    return round(max(-0.5, min(0.5, (float) $val)) * 100.0) / 100.0;
+}
+
+function pdoom_handle_request(array $config, string $logicalPath, string $method): bool
+{
+    $db = pdoom_open_db($config['dbPath']);
+    $consts = pdoom_constants();
+    $cookiePath = $config['basePath'] !== '' ? $config['basePath'] : '/';
+
+    try {
+        // ---------- SSE Live Vote Stream ----------
+        if ($method === 'GET' && preg_match('#^/api/v1/stream/votes/([^/]+)$#', $logicalPath, $m)) {
+            $slug = urldecode($m[1]);
+            $st = $db->prepare('SELECT slug FROM vote_groups WHERE slug = ?');
+            $st->execute([$slug]);
+            if (!$st->fetch()) {
+                pdoom_json(['error' => 'Stemgroep niet gevonden.'], 404);
+            }
+
+            if (function_exists('session_write_close')) {
+                @session_write_close();
+            }
+            @set_time_limit(20);
+            header('Content-Type: text/event-stream; charset=utf-8');
+            header('Cache-Control: no-cache, no-transform');
+            header('X-Accel-Buffering: no');
+
+            echo "retry: 3000\n";
+            $initial = pdoom_compute_live_state($db, $slug);
+            echo 'data: ' . json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
+            @ob_flush();
+            @flush();
+
+            $lastSig = (string) ($db->query('SELECT COALESCE(MAX(updated_at), 0) || ":" || COUNT(*) FROM public_votes')->fetchColumn());
+            for ($i = 0; $i < 6; $i++) {
+                if (connection_aborted()) {
+                    break;
+                }
+                sleep(2);
+                $curSig = (string) ($db->query('SELECT COALESCE(MAX(updated_at), 0) || ":" || COUNT(*) FROM public_votes')->fetchColumn());
+                if ($curSig !== $lastSig) {
+                    $lastSig = $curSig;
+                    $state = pdoom_compute_live_state($db, $slug);
+                    $payload = [
+                        'groupSlug' => $slug,
+                        'votes' => $state['votes'],
+                        'bayes' => $state['bayes'],
+                        'dashboard' => $state,
+                    ];
+                    echo "event: vote_update\n";
+                    echo 'data: ' . json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
+                    @ob_flush();
+                    @flush();
+                } else {
+                    echo ": keepalive\n\n";
+                    @ob_flush();
+                    @flush();
+                }
+            }
+            return true;
+        }
+
+        // ---------- Public API ----------
+        if ($method === 'GET' && $logicalPath === '/api/v1/health') {
+            pdoom_json([
+                'ok' => true,
+                'status' => 'healthy',
+                'runtime' => 'php-' . PHP_VERSION,
+                'searchMode' => 'hybrid-sqlite',
+                'scheduler' => ['enabled' => true, 'mode' => 'cron'],
+                'timestamp' => gmdate('c'),
+            ]);
+        }
+
+        if ($method === 'GET' && $logicalPath === '/api/v1/dashboard') {
+            $groupSlug = trim((string) ($_GET['group'] ?? 'algemeen'));
+            if ($groupSlug === '') {
+                $groupSlug = 'algemeen';
+            }
+            $state = pdoom_compute_live_state($db, $groupSlug);
+            $voterHash = pdoom_resolve_voter_hash([], false, $cookiePath);
+            $voterStatus = pdoom_get_voter_status($db, (string) $state['group']['slug'], $voterHash);
+
+            pdoom_json(array_merge($state, [
+                'voterStatus' => $voterStatus,
+                'searchMode' => 'hybrid-sqlite',
+                'calibration' => $consts['calibrationSummary'],
+            ]));
+        }
+
+        if ($method === 'GET' && $logicalPath === '/api/v1/events') {
+            $res = pdoom_hybrid_search($db, [
+                'q' => $_GET['q'] ?? '',
+                'theme' => $_GET['theme'] ?? '',
+                'driver' => $_GET['driver'] ?? '',
+                'period' => $_GET['period'] ?? 'all',
+                'tier' => $_GET['tier'] ?? '',
+                'limit' => $_GET['limit'] ?? 60,
+            ]);
+            pdoom_json($res);
+        }
+
+        if ($method === 'GET' && preg_match('#^/api/v1/events/([^/]+)$#', $logicalPath, $m)) {
+            $param = trim(urldecode($m[1]));
+            $st = $db->prepare('
+                SELECT e.*, t.slug AS theme_slug, t.name AS theme_name, t.accent_hex
+                FROM events e
+                JOIN themes t ON t.id = e.primary_theme_id
+                WHERE e.slug = ? OR (? GLOB "[0-9]*" AND e.id = CAST(? AS INTEGER))
+            ');
+            $st->execute([$param, $param, $param]);
+            $ev = $st->fetch();
+            if (!$ev) {
+                pdoom_json(['error' => 'Gebeurtenis niet gevonden.'], 404);
+            }
+
+            $artSt = $db->prepare('
+                SELECT a.*, s.name AS source_name, s.tier AS source_tier, s.weight AS source_weight
+                FROM articles a
+                LEFT JOIN sources s ON s.id = a.source_id
+                WHERE a.event_id = ?
+                ORDER BY a.published_at DESC
+            ');
+            $artSt->execute([(int) $ev['id']]);
+            $articles = $artSt->fetchAll();
+
+            $assSt = $db->prepare('SELECT * FROM assessments WHERE event_id = ? ORDER BY run_index ASC');
+            $assSt->execute([(int) $ev['id']]);
+            $assessments = [];
+            foreach ($assSt->fetchAll() as $row) {
+                $raw = pdoom_parse_json($row['raw_json'] ?? '{}', []);
+                $assessments[] = [
+                    'id' => (int) $row['id'],
+                    'event_id' => (int) $row['event_id'],
+                    'run_index' => (int) $row['run_index'],
+                    'model_id' => $row['model_id'],
+                    'prompt_version' => $row['prompt_version'],
+                    'event_title' => $raw['event_title'] ?? '',
+                    'theme' => $raw['theme'] ?? '',
+                    'scores' => [
+                        'gov' => (int) $row['gov_score'],
+                        'zoo' => (int) $row['zoo_score'],
+                        'mier' => (int) $row['mier_score'],
+                        'doom' => (int) $row['doom_score'],
+                    ],
+                    'rationale' => $raw['rationale'] ?? ($raw['rationale_nl'] ?? ''),
+                    'cost_usd' => (float) $row['cost_usd'],
+                    'created_at' => $row['created_at'],
+                ];
+            }
+
+            unset($ev['embedding_json']);
+            $ev['scores'] = [
+                'gov' => (int) $ev['gov_score'],
+                'zoo' => (int) $ev['zoo_score'],
+                'mier' => (int) $ev['mier_score'],
+                'doom' => (int) $ev['doom_score'],
+            ];
+            pdoom_json([
+                'event' => $ev,
+                'articles' => $articles,
+                'assessments' => $assessments,
+            ]);
+        }
+
+        if ($method === 'GET' && $logicalPath === '/api/v1/timeline') {
+            $range = ($_GET['range'] ?? 'all') === '1y' ? '1y' : 'all';
+            $snapshots = $db->query('SELECT * FROM daily_snapshots ORDER BY snapshot_date ASC')->fetchAll();
+            $milestones = $db->query('
+                SELECT m.*, t.slug AS theme_slug, t.name AS theme_name, t.accent_hex
+                FROM milestones m
+                LEFT JOIN themes t ON t.id = m.theme_id
+                WHERE m.is_active = 1
+                ORDER BY m.occurred_on ASC
+            ')->fetchAll();
+
+            if ($range === '1y' && $snapshots) {
+                $latestDate = $snapshots[count($snapshots) - 1]['snapshot_date'];
+                $latestTs = strtotime($latestDate . 'T00:00:00Z') ?: time();
+                $cutoff = gmdate('Y-m-d', $latestTs - 366 * 86400);
+                $snapshots = array_values(array_filter($snapshots, static fn($s) => $s['snapshot_date'] >= $cutoff));
+                $milestones = array_values(array_filter($milestones, static fn($m) => $m['occurred_on'] >= $cutoff));
+            }
+            pdoom_json(['range' => $range, 'snapshots' => $snapshots, 'milestones' => $milestones]);
+        }
+
+        if ($method === 'GET' && $logicalPath === '/api/v1/benchmarks') {
+            $benchmarks = $db->query('SELECT * FROM external_benchmarks ORDER BY id ASC')->fetchAll();
+            pdoom_json([
+                'benchmarks' => $benchmarks,
+                'calibration' => $consts['calibrationSummary'],
+            ]);
+        }
+
+        if ($method === 'GET' && $logicalPath === '/api/v1/motorkap') {
+            $group = trim((string) ($_GET['group'] ?? 'algemeen'));
+            if ($group === '') {
+                $group = 'algemeen';
+            }
+            $mode = ($_GET['mode'] ?? 'news') === 'bayes' ? 'bayes' : 'news';
+            pdoom_json(pdoom_build_motorkap_payload($db, $group, $mode));
+        }
+
+        // ---------- Votes API ----------
+        if ($method === 'GET' && $logicalPath === '/api/v1/votes/groups') {
+            pdoom_json(['groups' => pdoom_list_groups($db)]);
+        }
+
+        if ($method === 'POST' && $logicalPath === '/api/v1/votes/groups') {
+            $body = pdoom_read_json_body();
+            $group = pdoom_create_group($db, $body);
+            pdoom_json(['ok' => true, 'group' => $group], 201);
+        }
+
+        if ($method === 'GET' && preg_match('#^/api/v1/votes/groups/([^/]+)$#', $logicalPath, $m)) {
+            $slug = trim(urldecode($m[1]));
+            $group = pdoom_get_group_with_stats($db, $slug);
+            if (!$group) {
+                pdoom_json(['error' => 'Stemgroep niet gevonden.'], 404);
+            }
+            $voterHash = pdoom_resolve_voter_hash([], false, $cookiePath);
+            $voterStatus = pdoom_get_voter_status($db, $slug, $voterHash);
+            pdoom_json(array_merge($group, ['voterStatus' => $voterStatus]));
+        }
+
+        if ($method === 'POST' && $logicalPath === '/api/v1/votes') {
+            $body = pdoom_read_json_body();
+            $voterHash = pdoom_resolve_voter_hash($body, true, $cookiePath);
+            $ipHash = pdoom_resolve_ip_prefix_hash();
+            $res = pdoom_cast_vote($db, [
+                'groupSlug' => $body['groupSlug'] ?? ($body['vote_group_slug'] ?? ($body['group'] ?? 'algemeen')),
+                'vote' => $body['vote'] ?? '',
+                'survivalScenario' => $body['survivalScenario'] ?? ($body['survival_scenario'] ?? null),
+                'topThemeId' => $body['topThemeId'] ?? ($body['top_theme_id'] ?? null),
+                'voterTokenHash' => $voterHash,
+                'ipPrefixHash' => $ipHash,
+                'honeypot' => $body['honeypot'] ?? '',
+            ]);
+            pdoom_json($res, !empty($res['edited']) ? 200 : 201);
+        }
+
+        if ($method === 'POST' && preg_match('#^/api/v1/votes/groups/([^/]+)/simulate$#', $logicalPath, $m)) {
+            $slug = trim(urldecode($m[1]));
+            $body = pdoom_read_json_body();
+            $count = (int) ($body['count'] ?? 18);
+            pdoom_json(pdoom_simulate_classroom_batch($db, $slug, $count));
+        }
+
+        // ---------- Admin API ----------
+        if ($method === 'POST' && $logicalPath === '/api/v1/admin/login') {
+            $body = pdoom_read_json_body();
+            $pw = (string) ($body['password'] ?? '');
+            if (!pdoom_admin_verify_password($pw, $config['adminPassword'])) {
+                pdoom_json(['error' => 'Ongeldig beheerderswachtwoord.'], 401);
+            }
+            $token = pdoom_admin_create_token($config);
+            pdoom_set_admin_cookie($token, $cookiePath, 12 * 3600);
+            pdoom_json(['ok' => true, 'authenticated' => true]);
+        }
+
+        if ($method === 'POST' && $logicalPath === '/api/v1/admin/logout') {
+            pdoom_set_admin_cookie('', $cookiePath, 0);
+            pdoom_json(['ok' => true, 'authenticated' => false]);
+        }
+
+        if ($method === 'GET' && $logicalPath === '/api/v1/admin/session') {
+            $sess = pdoom_admin_read_session($config);
+            pdoom_json([
+                'authenticated' => $sess !== null,
+                'expiresAt' => $sess ? ($sess['exp'] * 1000) : null,
+            ]);
+        }
+
+        if (str_starts_with($logicalPath, '/api/v1/admin/')) {
+            if (pdoom_admin_read_session($config) === null) {
+                pdoom_json(['error' => 'Authenticatie vereist voor redactioneel beheer.'], 401);
+            }
+
+            if ($method === 'GET' && $logicalPath === '/api/v1/admin/overview') {
+                $counts = [
+                    'events' => (int) $db->query('SELECT COUNT(*) FROM events')->fetchColumn(),
+                    'articles' => (int) $db->query('SELECT COUNT(*) FROM articles')->fetchColumn(),
+                    'assessments' => (int) $db->query('SELECT COUNT(*) FROM assessments')->fetchColumn(),
+                    'milestones' => (int) $db->query('SELECT COUNT(*) FROM milestones')->fetchColumn(),
+                    'groups' => (int) $db->query('SELECT COUNT(*) FROM vote_groups')->fetchColumn(),
+                    'sources' => (int) $db->query('SELECT COUNT(*) FROM sources')->fetchColumn(),
+                    'pipeline_runs' => (int) $db->query('SELECT COUNT(*) FROM pipeline_runs')->fetchColumn(),
+                ];
+                $runCost = (float) $db->query('SELECT COALESCE(SUM(total_cost_usd), 0) FROM pipeline_runs')->fetchColumn();
+                $assCost = (float) $db->query('SELECT COALESCE(SUM(cost_usd), 0) FROM assessments')->fetchColumn();
+                $totalCost = round(max($runCost, $assCost) * 10000.0) / 10000.0;
+
+                $runs = [];
+                foreach ($db->query('SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 20')->fetchAll() as $r) {
+                    $r['details'] = pdoom_parse_json($r['details_json'] ?? null, null);
+                    $runs[] = $r;
+                }
+                $sources = $db->query('SELECT * FROM sources ORDER BY weight DESC, id ASC')->fetchAll();
+                $events = $db->query('
+                    SELECT e.id, e.slug, e.primary_theme_id, e.title_nl, e.summary_nl, e.occurred_at,
+                           e.fetched_at, e.is_live, e.max_source_weight, e.source_tier,
+                           e.gov_score, e.zoo_score, e.mier_score, e.doom_score,
+                           e.confidence, e.rationale_nl, e.prompt_version, e.model_id,
+                           e.status, e.override_note,
+                           t.slug AS theme_slug, t.name AS theme_name, t.accent_hex
+                    FROM events e
+                    JOIN themes t ON t.id = e.primary_theme_id
+                    ORDER BY e.occurred_at DESC
+                ')->fetchAll();
+                $milestones = $db->query('
+                    SELECT m.*, t.slug AS theme_slug, t.name AS theme_name
+                    FROM milestones m
+                    LEFT JOIN themes t ON t.id = m.theme_id
+                    ORDER BY m.occurred_on DESC, m.id DESC
+                ')->fetchAll();
+
+                pdoom_json([
+                    'counts' => $counts,
+                    'totalLlmCostUsd' => $totalCost,
+                    'pipeline_runs' => $runs,
+                    'sources' => $sources,
+                    'schedulerStatus' => ['enabled' => true, 'running' => false, 'nextScheduledNote' => 'Dagelijks 04:30 CET via cron'],
+                    'events' => $events,
+                    'milestones' => $milestones,
+                    'groups' => pdoom_list_groups($db),
+                    'liveState' => pdoom_compute_live_state($db, 'algemeen'),
+                    'providers' => [
+                        'gemini' => $config['geminiApiKey'] !== '',
+                        'openai' => $config['openaiApiKey'] !== '',
+                        'anthropic' => $config['anthropicApiKey'] !== '',
+                    ],
+                ]);
+            }
+
+            if ($method === 'POST' && $logicalPath === '/api/v1/admin/pipeline/run') {
+                $body = pdoom_read_json_body();
+                $runResult = pdoom_run_and_persist_pipeline($db, $config, [
+                    'articles' => isset($body['articles']) && is_array($body['articles']) ? $body['articles'] : null,
+                    'themeQuery' => (string) ($body['themeQuery'] ?? ''),
+                    'provider' => (string) ($body['provider'] ?? 'auto'),
+                    'trigger' => 'manual',
+                    'limit' => (int) ($body['limit'] ?? 6),
+                ]);
+                $snapshot = pdoom_refresh_today_snapshot($db);
+                pdoom_json(['ok' => true, 'run' => $runResult, 'snapshot' => $snapshot]);
+            }
+
+            if ($method === 'GET' && $logicalPath === '/api/v1/admin/milestones') {
+                $milestones = $db->query('
+                    SELECT m.*, t.slug AS theme_slug, t.name AS theme_name
+                    FROM milestones m
+                    LEFT JOIN themes t ON t.id = m.theme_id
+                    ORDER BY m.occurred_on DESC, m.id DESC
+                ')->fetchAll();
+                pdoom_json(['milestones' => $milestones]);
+            }
+
+            if ($method === 'POST' && $logicalPath === '/api/v1/admin/milestones') {
+                $body = pdoom_read_json_body();
+                $titleNl = trim((string) ($body['title_nl'] ?? ''));
+                $occurredOn = trim((string) ($body['occurred_on'] ?? ''));
+                if ($titleNl === '' || $occurredOn === '') {
+                    pdoom_json(['error' => 'title_nl en occurred_on zijn verplicht.'], 400);
+                }
+                $baseSlug = pdoom_slugify_milestone((string) ($body['slug'] ?? ($occurredOn . '-' . $titleNl)));
+                $slug = $baseSlug;
+                $suffix = 1;
+                $chk = $db->prepare('SELECT id FROM milestones WHERE slug = ?');
+                while (true) {
+                    $chk->execute([$slug]);
+                    if (!$chk->fetch()) {
+                        break;
+                    }
+                    $slug = $baseSlug . '-' . (++$suffix);
+                }
+                $themeId = pdoom_resolve_theme_id($db, $body['theme_id'] ?? ($body['theme_slug'] ?? null));
+                $ins = $db->prepare('
+                    INSERT INTO milestones (
+                      slug, theme_id, title_nl, description_nl, occurred_on,
+                      d_gov, d_zoo, d_mier, d_doom, source_url, confirmed_by, is_active
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ');
+                $ins->execute([
+                    $slug,
+                    $themeId,
+                    $titleNl,
+                    trim((string) ($body['description_nl'] ?? '')),
+                    $occurredOn,
+                    pdoom_clamp_delta($body['d_gov'] ?? 0),
+                    pdoom_clamp_delta($body['d_zoo'] ?? 0),
+                    pdoom_clamp_delta($body['d_mier'] ?? 0),
+                    pdoom_clamp_delta($body['d_doom'] ?? 0),
+                    !empty($body['source_url']) ? trim((string) $body['source_url']) : null,
+                    trim((string) ($body['confirmed_by'] ?? 'Redactie p-doom.be')),
+                    (isset($body['is_active']) && ((int) $body['is_active'] === 0 || $body['is_active'] === false)) ? 0 : 1,
+                ]);
+                $id = (int) $db->lastInsertId();
+                $sel = $db->prepare('SELECT m.*, t.slug AS theme_slug, t.name AS theme_name FROM milestones m LEFT JOIN themes t ON t.id = m.theme_id WHERE m.id = ?');
+                $sel->execute([$id]);
+                $milestone = $sel->fetch();
+                $snapshot = pdoom_refresh_today_snapshot($db);
+                pdoom_json(['ok' => true, 'milestone' => $milestone, 'snapshot' => $snapshot], 201);
+            }
+
+            if ($method === 'PUT' && preg_match('#^/api/v1/admin/milestones/([^/]+)$#', $logicalPath, $m)) {
+                $param = urldecode($m[1]);
+                $st = ctype_digit($param)
+                    ? $db->prepare('SELECT * FROM milestones WHERE id = ?')
+                    : $db->prepare('SELECT * FROM milestones WHERE slug = ?');
+                $st->execute([ctype_digit($param) ? (int) $param : $param]);
+                $existing = $st->fetch();
+                if (!$existing) {
+                    pdoom_json(['error' => 'Mijlpaal niet gevonden.'], 404);
+                }
+                $body = pdoom_read_json_body();
+                $themeId = (isset($body['theme_id']) || isset($body['theme_slug']))
+                    ? pdoom_resolve_theme_id($db, $body['theme_id'] ?? $body['theme_slug'])
+                    : $existing['theme_id'];
+                $upd = $db->prepare('
+                    UPDATE milestones
+                    SET theme_id = ?, title_nl = ?, description_nl = ?, occurred_on = ?,
+                        d_gov = ?, d_zoo = ?, d_mier = ?, d_doom = ?, source_url = ?, confirmed_by = ?, is_active = ?
+                    WHERE id = ?
+                ');
+                $upd->execute([
+                    $themeId,
+                    isset($body['title_nl']) ? trim((string) $body['title_nl']) : $existing['title_nl'],
+                    isset($body['description_nl']) ? trim((string) $body['description_nl']) : $existing['description_nl'],
+                    isset($body['occurred_on']) ? trim((string) $body['occurred_on']) : $existing['occurred_on'],
+                    isset($body['d_gov']) ? pdoom_clamp_delta($body['d_gov']) : $existing['d_gov'],
+                    isset($body['d_zoo']) ? pdoom_clamp_delta($body['d_zoo']) : $existing['d_zoo'],
+                    isset($body['d_mier']) ? pdoom_clamp_delta($body['d_mier']) : $existing['d_mier'],
+                    isset($body['d_doom']) ? pdoom_clamp_delta($body['d_doom']) : $existing['d_doom'],
+                    array_key_exists('source_url', $body) ? ($body['source_url'] ? trim((string) $body['source_url']) : null) : $existing['source_url'],
+                    isset($body['confirmed_by']) ? trim((string) $body['confirmed_by']) : $existing['confirmed_by'],
+                    isset($body['is_active']) ? ($body['is_active'] ? 1 : 0) : $existing['is_active'],
+                    (int) $existing['id'],
+                ]);
+                $sel = $db->prepare('SELECT m.*, t.slug AS theme_slug, t.name AS theme_name FROM milestones m LEFT JOIN themes t ON t.id = m.theme_id WHERE m.id = ?');
+                $sel->execute([(int) $existing['id']]);
+                $snapshot = pdoom_refresh_today_snapshot($db);
+                pdoom_json(['ok' => true, 'milestone' => $sel->fetch(), 'snapshot' => $snapshot]);
+            }
+
+            if ($method === 'DELETE' && preg_match('#^/api/v1/admin/milestones/([^/]+)$#', $logicalPath, $m)) {
+                $param = urldecode($m[1]);
+                $st = ctype_digit($param)
+                    ? $db->prepare('SELECT id FROM milestones WHERE id = ?')
+                    : $db->prepare('SELECT id FROM milestones WHERE slug = ?');
+                $st->execute([ctype_digit($param) ? (int) $param : $param]);
+                $existing = $st->fetch();
+                if (!$existing) {
+                    pdoom_json(['error' => 'Mijlpaal niet gevonden.'], 404);
+                }
+                $db->prepare('DELETE FROM milestones WHERE id = ?')->execute([(int) $existing['id']]);
+                $snapshot = pdoom_refresh_today_snapshot($db);
+                pdoom_json(['ok' => true, 'snapshot' => $snapshot]);
+            }
+
+            if ($method === 'PATCH' && preg_match('#^/api/v1/admin/events/([^/]+)/override$#', $logicalPath, $m)) {
+                $param = trim(urldecode($m[1]));
+                $st = ctype_digit($param)
+                    ? $db->prepare('SELECT * FROM events WHERE id = ?')
+                    : $db->prepare('SELECT * FROM events WHERE slug = ?');
+                $st->execute([ctype_digit($param) ? (int) $param : $param]);
+                $existing = $st->fetch();
+                if (!$existing) {
+                    pdoom_json(['error' => 'Gebeurtenis niet gevonden.'], 404);
+                }
+
+                $body = pdoom_read_json_body();
+                $nextScores = [];
+                foreach (['gov_score', 'zoo_score', 'mier_score', 'doom_score'] as $field) {
+                    $shortKey = str_replace('_score', '', $field);
+                    $raw = $body[$field] ?? ($body[$shortKey] ?? null);
+                    if ($raw !== null) {
+                        if (!is_numeric($raw) || (int) $raw < -2 || (int) $raw > 2) {
+                            pdoom_json(['error' => "{$field} moet een geheel getal zijn tussen -2 en 2."], 400);
+                        }
+                        $nextScores[$field] = (int) $raw;
+                    } else {
+                        $nextScores[$field] = (int) $existing[$field];
+                    }
+                }
+                $nextThemeId = (isset($body['primary_theme_id']) || isset($body['theme_slug']))
+                    ? (pdoom_resolve_theme_id($db, $body['primary_theme_id'] ?? $body['theme_slug']) ?? (int) $existing['primary_theme_id'])
+                    : (int) $existing['primary_theme_id'];
+                $note = trim((string) ($body['override_note'] ?? '')) ?: 'Handmatige redactionele correctie';
+
+                $db->prepare("
+                    UPDATE events
+                    SET primary_theme_id = ?, gov_score = ?, zoo_score = ?, mier_score = ?, doom_score = ?,
+                        override_note = ?, status = 'manual_override'
+                    WHERE id = ?
+                ")->execute([
+                    $nextThemeId,
+                    $nextScores['gov_score'],
+                    $nextScores['zoo_score'],
+                    $nextScores['mier_score'],
+                    $nextScores['doom_score'],
+                    $note,
+                    (int) $existing['id'],
+                ]);
+                pdoom_reindex_event($db, (int) $existing['id']);
+                $sel = $db->prepare('SELECT e.*, t.slug AS theme_slug, t.name AS theme_name, t.accent_hex FROM events e JOIN themes t ON t.id = e.primary_theme_id WHERE e.id = ?');
+                $sel->execute([(int) $existing['id']]);
+                $snapshot = pdoom_refresh_today_snapshot($db);
+                pdoom_json(['ok' => true, 'event' => $sel->fetch(), 'snapshot' => $snapshot]);
+            }
+
+            if ($method === 'POST' && $logicalPath === '/api/v1/admin/groups') {
+                $group = pdoom_create_group($db, pdoom_read_json_body());
+                pdoom_json(['ok' => true, 'group' => $group], 201);
+            }
+
+            if ($method === 'DELETE' && preg_match('#^/api/v1/admin/groups/([^/]+)$#', $logicalPath, $m)) {
+                $param = trim(urldecode($m[1]));
+                $st = ctype_digit($param)
+                    ? $db->prepare('SELECT id, slug FROM vote_groups WHERE id = ?')
+                    : $db->prepare('SELECT id, slug FROM vote_groups WHERE slug = ?');
+                $st->execute([ctype_digit($param) ? (int) $param : $param]);
+                $existing = $st->fetch();
+                if (!$existing) {
+                    pdoom_json(['error' => 'Stemgroep niet gevonden.'], 404);
+                }
+                if ($existing['slug'] === 'algemeen') {
+                    pdoom_json(['error' => "De standaardgroep 'algemeen' kan niet verwijderd worden."], 400);
+                }
+                $db->prepare('DELETE FROM vote_groups WHERE id = ?')->execute([(int) $existing['id']]);
+                pdoom_json(['ok' => true]);
+            }
+
+            pdoom_json(['error' => 'Admin endpoint niet gevonden.'], 404);
+        }
+
+        // ---------- Open Graph Social Share ----------
+        if ($method === 'GET' && preg_match('#^/share/(ja|nee)/og\.svg$#i', $logicalPath, $m)) {
+            $vote = strtolower($m[1]);
+            $nuanceMap = [
+                'regie' => 'Menselijke Regie',
+                'zoo' => 'De Gouden Kooi p(zoo)',
+                'mier' => 'De Mierenhoop',
+            ];
+            $rawNuance = strtolower(trim((string) ($_GET['nuance'] ?? '')));
+            $nuance = ($vote === 'nee' && isset($nuanceMap[$rawNuance])) ? $rawNuance : null;
+            $groupSlug = trim((string) ($_GET['group'] ?? 'algemeen')) ?: 'algemeen';
+            $state = pdoom_compute_live_state($db, $groupSlug);
+
+            $isJa = $vote === 'ja';
+            $choiceColor = $isJa ? '#FF3521' : '#009B48';
+            $choiceHeadline = $isJa ? 'JA, AI WORDT HET EINDE' : 'NEE, DE MENS OVERLEEFT';
+            $nuanceLine = $nuance
+                ? 'Scenario: ' . $nuanceMap[$nuance]
+                : ($isJa ? 'Stem uitgebracht voor p(doom)' : 'Stem uitgebracht voor overleving');
+
+            $t50Text = number_format($state['bayes']['t50'], 2, '.', '') . ' JAAR';
+            $pDoomNews = number_format($state['cox']['probs']['doom'] * 100, 1, '.', '') . '%';
+            $pDoomBayes = number_format($state['bayes']['probs']['doom'] * 100, 1, '.', '') . '%';
+            $jaPct = number_format($state['votes']['ja_pct'], 1, '.', '') . '%';
+            $neePct = number_format($state['votes']['nee_pct'], 1, '.', '') . '%';
+            $statusLabel = $state['cox']['govLevel']['shortLabel'];
+            $statusColor = match ($state['cox']['govLevel']['code']) {
+                'red' => '#FF3521',
+                'orange' => '#FBBA00',
+                default => '#009B48',
+            };
+
+            header('Content-Type: image/svg+xml; charset=utf-8');
+            header('Cache-Control: no-cache, max-age=0');
+            echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+            echo '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="p-doom.be I VOTED deelkaart">'
+                . '<rect width="1200" height="630" fill="#22262D" />'
+                . '<rect x="0" y="0" width="1200" height="14" fill="' . $choiceColor . '" />'
+                . '<rect x="0" y="556" width="1200" height="74" fill="#1A1D22" />'
+                . '<g transform="translate(64, 58)">'
+                . '<rect x="0" y="0" width="184" height="44" rx="22" fill="#FFFFFF" />'
+                . '<circle cx="24" cy="22" r="8" fill="' . $choiceColor . '" />'
+                . '<text x="44" y="29" font-family="Barlow Condensed, Arial, sans-serif" font-size="24" font-weight="700" fill="#22262D" letter-spacing="1.5">I VOTED</text>'
+                . '<rect x="200" y="0" width="210" height="44" rx="22" fill="#1A1D22" stroke="' . $statusColor . '" stroke-width="2" />'
+                . '<text x="305" y="29" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="18" font-weight="700" fill="' . $statusColor . '">STATUS: ' . pdoom_escape_xml($statusLabel) . '</text>'
+                . '</g>'
+                . '<text x="64" y="168" font-family="Lato, Arial, sans-serif" font-size="26" font-weight="700" fill="#BFBFBF">DE STEM VAN HET VOLK · ' . pdoom_escape_xml($state['group']['title']) . '</text>'
+                . '<text x="64" y="246" font-family="Barlow Condensed, Arial, sans-serif" font-size="76" font-weight="700" fill="' . $choiceColor . '" letter-spacing="1">' . pdoom_escape_xml($choiceHeadline) . '</text>'
+                . '<text x="64" y="296" font-family="Lato, Arial, sans-serif" font-size="28" fill="#FFFFFF">' . pdoom_escape_xml($nuanceLine) . '</text>'
+                . '<g transform="translate(64, 344)">'
+                . '<rect x="0" y="0" width="336" height="162" rx="24" fill="#1A1D22" stroke="#4E5460" stroke-width="1.5" />'
+                . '<text x="28" y="42" font-family="Lato, Arial, sans-serif" font-size="18" font-weight="700" fill="#BFBFBF">LIVE AFTELKLOK T50</text>'
+                . '<text x="28" y="102" font-family="Barlow Condensed, Arial, sans-serif" font-size="56" font-weight="700" fill="#FFFFFF">' . pdoom_escape_xml($t50Text) . '</text>'
+                . '<text x="28" y="138" font-family="IBM Plex Mono, monospace" font-size="18" fill="#FBBA00">Met publieksstemmen (N=' . (int) $state['votes']['total'] . ')</text>'
+                . '<rect x="364" y="0" width="336" height="162" rx="24" fill="#1A1D22" stroke="#4E5460" stroke-width="1.5" />'
+                . '<text x="392" y="42" font-family="Lato, Arial, sans-serif" font-size="18" font-weight="700" fill="#BFBFBF">P(DOOM) VERGELIJKING</text>'
+                . '<text x="392" y="96" font-family="Barlow Condensed, Arial, sans-serif" font-size="48" font-weight="700" fill="#FF3521">' . pdoom_escape_xml($pDoomBayes) . ' Volk+Nieuws</text>'
+                . '<text x="392" y="138" font-family="IBM Plex Mono, monospace" font-size="18" fill="#BFBFBF">Puur nieuwsmodel: ' . pdoom_escape_xml($pDoomNews) . '</text>'
+                . '<rect x="728" y="0" width="344" height="162" rx="24" fill="#920000" />'
+                . '<text x="756" y="42" font-family="Lato, Arial, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">HUIDIGE STEMSTAND</text>'
+                . '<text x="756" y="96" font-family="Barlow Condensed, Arial, sans-serif" font-size="46" font-weight="700" fill="#FFFFFF">' . pdoom_escape_xml($jaPct) . ' JA · ' . pdoom_escape_xml($neePct) . ' NEE</text>'
+                . '<text x="756" y="138" font-family="Lato, Arial, sans-serif" font-size="20" fill="#FFFFFF">Scan of bezoek p-doom.be/stem</text>'
+                . '</g>'
+                . '<text x="64" y="601" font-family="Lato, Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">p-doom.be</text>'
+                . '<text x="200" y="601" font-family="Lato, Arial, sans-serif" font-size="20" fill="#BFBFBF">Initiatief van cursisten Full stack &amp; AI automation developer · SyntraPXL</text>'
+                . '</svg>';
+            return true;
+        }
+
+        if ($method === 'GET' && preg_match('#^/share/(ja|nee)$#i', $logicalPath, $m)) {
+            $vote = strtolower($m[1]);
+            $nuanceMap = [
+                'regie' => 'Menselijke Regie',
+                'zoo' => 'De Gouden Kooi p(zoo)',
+                'mier' => 'De Mierenhoop',
+            ];
+            $rawNuance = strtolower(trim((string) ($_GET['nuance'] ?? '')));
+            $nuance = ($vote === 'nee' && isset($nuanceMap[$rawNuance])) ? $rawNuance : null;
+            $groupSlug = trim((string) ($_GET['group'] ?? 'algemeen')) ?: 'algemeen';
+            $state = pdoom_compute_live_state($db, $groupSlug);
+
+            $isJa = $vote === 'ja';
+            $voteLabel = $isJa ? 'JA, AI wordt het einde' : 'NEE, de mens overleeft';
+            $nuanceSuffix = $nuance ? ' (' . $nuanceMap[$nuance] . ')' : '';
+            $title = 'Ik stemde ' . strtoupper($vote) . $nuanceSuffix . ' op p-doom.be · T50 = ' . number_format($state['bayes']['t50'], 1, '.', '') . ' jaar';
+            $description = "{$voteLabel}{$nuanceSuffix}. Live publieksstand in '{$state['group']['title']}': "
+                . number_format($state['votes']['ja_pct'], 1, '.', '') . '% JA vs '
+                . number_format($state['votes']['nee_pct'], 1, '.', '') . "% NEE ({$state['votes']['total']} stemmen). Initiatief van cursisten Full stack & AI automation developer · SyntraPXL.";
+
+            $host = $_SERVER['HTTP_HOST'] ?? 'assurio.be';
+            $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $baseUrl = $proto . '://' . $host . $config['basePath'];
+            $targetPath = $config['basePath'] . '/stem/' . rawurlencode((string) $state['group']['slug']);
+            $qArr = ['group' => $state['group']['slug']];
+            if ($nuance) {
+                $qArr['nuance'] = $nuance;
+            }
+            $qs = http_build_query($qArr);
+            $ogImageUrl = $baseUrl . '/share/' . $vote . '/og.svg?' . $qs;
+            $canonicalUrl = $baseUrl . '/share/' . $vote . '?' . $qs;
+            $accent = $isJa ? '#FF3521' : '#009B48';
+
+            header('Content-Type: text/html; charset=utf-8');
+            echo '<!doctype html><html lang="nl"><head>'
+                . '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+                . '<title>' . pdoom_escape_xml($title) . '</title>'
+                . '<meta name="description" content="' . pdoom_escape_xml($description) . '">'
+                . '<meta property="og:type" content="website">'
+                . '<meta property="og:site_name" content="p-doom.be · SyntraPXL">'
+                . '<meta property="og:title" content="' . pdoom_escape_xml($title) . '">'
+                . '<meta property="og:description" content="' . pdoom_escape_xml($description) . '">'
+                . '<meta property="og:url" content="' . pdoom_escape_xml($canonicalUrl) . '">'
+                . '<meta property="og:image" content="' . pdoom_escape_xml($ogImageUrl) . '">'
+                . '<meta property="og:image:type" content="image/svg+xml">'
+                . '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
+                . '<meta name="twitter:card" content="summary_large_image">'
+                . '<meta name="twitter:title" content="' . pdoom_escape_xml($title) . '">'
+                . '<meta name="twitter:description" content="' . pdoom_escape_xml($description) . '">'
+                . '<meta name="twitter:image" content="' . pdoom_escape_xml($ogImageUrl) . '">'
+                . '<meta http-equiv="refresh" content="0;url=' . pdoom_escape_xml($targetPath) . '">'
+                . '<style>body{margin:0;font-family:Lato,Arial,sans-serif;background:#22262D;color:#FFFFFF;display:grid;place-items:center;min-height:100vh;padding:24px;}'
+                . '.card{max-width:620px;background:#1A1D22;border-radius:28px;padding:32px;border:1px solid #4E5460;}'
+                . '.badge{display:inline-block;background:' . $accent . ';color:#FFFFFF;font-weight:700;border-radius:999px;padding:6px 14px;font-size:13px;letter-spacing:.08em;}'
+                . 'h1{margin:16px 0 8px;font-size:28px;line-height:1.2;}p{color:#BFBFBF;line-height:1.5;margin:0 0 20px;}'
+                . 'a.btn{display:inline-block;background:#FF3521;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;}</style>'
+                . '</head><body><main class="card">'
+                . '<span class="badge">I VOTED · ' . strtoupper($vote) . '</span>'
+                . '<h1>' . pdoom_escape_xml($voteLabel . $nuanceSuffix) . '</h1>'
+                . '<p>' . pdoom_escape_xml($description) . '</p>'
+                . '<a class="btn" href="' . pdoom_escape_xml($targetPath) . '">Ga naar het stembriefje van ' . pdoom_escape_xml($state['group']['title']) . '</a>'
+                . '</main></body></html>';
+            return true;
+        }
+
+        if (str_starts_with($logicalPath, '/api/')) {
+            pdoom_json(['error' => 'API-route niet gevonden.'], 404);
+        }
+
+        return false;
+    } catch (PdoomHttpException $e) {
+        pdoom_json(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->statusCode);
+    } catch (Throwable $e) {
+        pdoom_json(['error' => 'Interne serverfout: ' . $e->getMessage()], 500);
+    }
+}

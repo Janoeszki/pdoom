@@ -1,4 +1,5 @@
 import { createRouter } from "./router.js";
+import { stripBase } from "./base-path.js";
 import { renderAppShell, showToast, updateShellNav } from "./components/layout.js";
 import { renderHomePage } from "./pages/home.js";
 import { renderMotorkapPage } from "./pages/motorkap.js";
@@ -23,7 +24,7 @@ const shell = renderAppShell(rootEl, {
   onNavigate: (path) => router.navigate(path),
   onHeaderSearch: (query) => {
     appState.searchQuery = query;
-    if (window.location.pathname !== "/") {
+    if (stripBase(window.location.pathname) !== "/") {
       router.navigate("/" + (query ? `?q=${encodeURIComponent(query)}` : ""));
     } else {
       window.dispatchEvent(new CustomEvent("pdoom:header-search", { detail: { query } }));

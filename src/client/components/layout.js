@@ -1,3 +1,5 @@
+import { withBase } from "../base-path.js";
+
 const TEAM_MEMBERS = [
   { name: "Arda Aydemir", url: "https://www.linkedin.com/search/results/people/?keywords=Arda%20Aydemir", role: "in" },
   { name: "Brett Brulez", url: "https://www.linkedin.com/search/results/people/?keywords=Brett%20Brulez", role: "in" },
@@ -126,7 +128,7 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
     <header class="site-header">
       <div class="wrap header-inner">
         <div class="header-left">
-          <a class="site-logo" href="/" data-link aria-label="p-doom.be home - SyntraPXL">
+          <a class="site-logo" href="${withBase("/")}" data-link aria-label="p-doom.be home - SyntraPXL">
             ${syntraLogoSvg("syntraGradHeader", "#000000")}
             <span class="logo-divider"></span>
             <span class="site-wordmark">
@@ -142,12 +144,12 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
         </div>
 
         <nav class="nav" aria-label="Hoofdnavigatie">
-          <a class="nav-btn active" href="/" data-link data-nav-key="home">Nu</a>
-          <a class="nav-btn" href="/motorkap" data-link data-nav-key="motorkap">3D Motorkap</a>
-          <a class="nav-btn" href="/verloop" data-link data-nav-key="verloop">Verloop</a>
-          <a class="nav-btn" href="/methode" data-link data-nav-key="methode">Methode</a>
-          <a class="btn-pill" href="/stem" data-link data-nav-key="stem">Stem QR</a>
-          <a class="nav-btn" href="/admin" data-link data-nav-key="admin">Beheer</a>
+          <a class="nav-btn active" href="${withBase("/")}" data-link data-nav-key="home">Nu</a>
+          <a class="nav-btn" href="${withBase("/motorkap")}" data-link data-nav-key="motorkap">3D Motorkap</a>
+          <a class="nav-btn" href="${withBase("/verloop")}" data-link data-nav-key="verloop">Verloop</a>
+          <a class="nav-btn" href="${withBase("/methode")}" data-link data-nav-key="methode">Methode</a>
+          <a class="btn-pill" href="${withBase("/stem")}" data-link data-nav-key="stem">Stem QR</a>
+          <a class="nav-btn" href="${withBase("/admin")}" data-link data-nav-key="admin">Beheer</a>
         </nav>
       </div>
     </header>
@@ -170,10 +172,10 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
         <div>
           <h4 class="footer-h4">Over de index</h4>
           <div style="font-size:13.5px; line-height:1.8;">
-            <div><a href="/" data-link>Transparante nieuws- en risico-indicator</a></div>
-            <div><a href="/motorkap" data-link>3D Motorkap (Three.js + LLM-runs)</a></div>
-            <div><a href="/verloop" data-link>Historisch verloop (2023 - heden)</a></div>
-            <div><a href="/methode" data-link>Cox Competing-Risks &amp; Simulator</a></div>
+            <div><a href="${withBase("/")}" data-link>Transparante nieuws- en risico-indicator</a></div>
+            <div><a href="${withBase("/motorkap")}" data-link>3D Motorkap (Three.js + LLM-runs)</a></div>
+            <div><a href="${withBase("/verloop")}" data-link>Historisch verloop (2023 - heden)</a></div>
+            <div><a href="${withBase("/methode")}" data-link>Cox Competing-Risks &amp; Simulator</a></div>
           </div>
         </div>
 
@@ -183,7 +185,7 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
             <div>AI 2027 (ai-2027.com)</div>
             <div>Jackson et al. (2026, arXiv:2609.03178)</div>
             <div>Vie McCoy (dec 2026) · p(zoo)</div>
-            <div><a href="/stem" data-link>Publiekspeiling via JA / NEE QR-stemming</a></div>
+            <div><a href="${withBase("/stem")}" data-link>Publiekspeiling via JA / NEE QR-stemming</a></div>
           </div>
         </div>
       </div>

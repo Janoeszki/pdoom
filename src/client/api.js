@@ -1,4 +1,5 @@
 import { generateVoterToken, hashToken } from "../shared/risk-engine.js";
+import { withBase } from "./base-path.js";
 
 const VOTER_TOKEN_KEY = "pdoom_voter_token_v1";
 
@@ -52,7 +53,7 @@ async function apiFetch(url, options = {}) {
     headers["Content-Type"] = "application/json";
   }
 
-  const res = await fetch(url, {
+  const res = await fetch(withBase(url), {
     credentials: "same-origin",
     ...options,
     headers,
@@ -156,7 +157,7 @@ export function subscribeVoteStream(slug, onUpdate, onError) {
   if (typeof EventSource === "undefined") {
     return () => {};
   }
-  const source = new EventSource("/api/v1/stream/votes/" + encodeURIComponent(slug));
+  const source = new EventSource(withBase("/api/v1/stream/votes/" + encodeURIComponent(slug)));
   const handlePayload = (ev) => {
     try {
       const payload = JSON.parse(ev.data);

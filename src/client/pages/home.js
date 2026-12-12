@@ -1,5 +1,6 @@
 import { THEMES, SOURCE_LABELS } from "../../shared/schema.js";
 import { MODEL, computeBayes } from "../../shared/risk-engine.js";
+import { withBase } from "../base-path.js";
 import { fetchDashboard, fetchEvents, castPublicVote, subscribeVoteStream } from "../api.js";
 import { escapeHtml, showToast } from "../components/layout.js";
 import { renderCompassCard } from "../components/compass-svg.js";
@@ -355,8 +356,8 @@ export async function renderHomePage(mainEl, { navigate, appState, query }) {
               <button id="homeQuickSwitchBtn" class="btn-white-ghost" type="button">
                 ${activeMode === "bayes" ? "-> Toon puur Nieuwsmodel" : "-> Schakel '+ Stem van het Volk'"}
               </button>
-              <a class="btn-white-ghost" href="/stem" data-link>QR-stemming</a>
-              <a class="btn-white-ghost" href="/stem/algemeen/live" data-link>Klasbord</a>
+              <a class="btn-white-ghost" href="${withBase("/stem")}" data-link>QR-stemming</a>
+              <a class="btn-white-ghost" href="${withBase("/stem/algemeen/live")}" data-link>Klasbord</a>
             </div>
           </div>
         </div>
@@ -555,7 +556,7 @@ export async function renderHomePage(mainEl, { navigate, appState, query }) {
                     <div class="event-item">
                       <div>
                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                          <a class="event-title" href="/gebeurtenis/${encodeURIComponent(ev.slug)}" data-link>${escapeHtml(ev.title_nl || ev.title)}</a>
+                          <a class="event-title" href="${withBase("/gebeurtenis/" + encodeURIComponent(ev.slug))}" data-link>${escapeHtml(ev.title_nl || ev.title)}</a>
                           ${ev.status === "manual_override" ? `<span class="tag override">Handmatig gecorrigeerd</span>` : ""}
                           ${showMatch ? `<span class="tag ${escapeHtml(matchClass)}">${escapeHtml(ev.match_type)} · ${Math.round(Number(ev.relevance_pct || 0))}%</span>` : ""}
                         </div>
@@ -692,7 +693,7 @@ export async function renderHomePage(mainEl, { navigate, appState, query }) {
         group: activeGroup
       });
     } catch {
-      teaserMount.innerHTML = `<div class="gray-card">3D Motorkap preview kon niet geladen worden. <a href="/motorkap" data-link>Open 3D pagina</a>.</div>`;
+      teaserMount.innerHTML = `<div class="gray-card">3D Motorkap preview kon niet geladen worden. <a href="${withBase("/motorkap")}" data-link>Open 3D pagina</a>.</div>`;
     }
   }
 

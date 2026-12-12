@@ -1,5 +1,6 @@
 import { THEMES } from "../../shared/schema.js";
 import { MODEL } from "../../shared/risk-engine.js";
+import { fullUrl, withBase } from "../base-path.js";
 import {
   fetchDashboard,
   fetchVoteGroups,
@@ -35,8 +36,7 @@ export async function renderKlasbordPage(mainEl, { params, navigate, appState })
   `;
 
   function getStemUrl(slug) {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://p-doom.be";
-    return `${origin}/stem/${encodeURIComponent(slug)}`;
+    return fullUrl(`/stem/${encodeURIComponent(slug)}`);
   }
 
   function openNewGroupModal() {
@@ -142,7 +142,7 @@ export async function renderKlasbordPage(mainEl, { params, navigate, appState })
               `).join("")}
             </select>
           </label>
-          <a class="btn-pill-outline" href="/stem/${encodeURIComponent(group.slug)}" data-link>Mobiel stemformulier</a>
+          <a class="btn-pill-outline" href="${withBase("/stem/" + encodeURIComponent(group.slug))}" data-link>Mobiel stemformulier</a>
         </div>
         <button id="kbNewGroupBtn" class="btn-pill" type="button">+ Nieuwe QR-groep</button>
       </div>
@@ -186,7 +186,7 @@ export async function renderKlasbordPage(mainEl, { params, navigate, appState })
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <button id="kbSimClassBtn" class="btn-pill" type="button">+12 klasstemmen simuleren</button>
             <button id="kbCopyLinkBtn" class="btn-white-ghost" type="button">Kopieer stemlink</button>
-            <a class="btn-white-ghost" href="/stem/${encodeURIComponent(group.slug)}" target="_blank" rel="noopener noreferrer">Open 2e tab (stemmen) &#8599;</a>
+            <a class="btn-white-ghost" href="${withBase("/stem/" + encodeURIComponent(group.slug))}" target="_blank" rel="noopener noreferrer">Open 2e tab (stemmen) &#8599;</a>
           </div>
         </div>
 
@@ -307,7 +307,7 @@ export async function renderKlasbordPage(mainEl, { params, navigate, appState })
           <div class="white-card">
             <h2 class="display" style="font-size:30px; margin:0 0 8px;">Klasbord niet gevonden</h2>
             <p style="color:var(--color-basic-5);">${escapeHtml(err.message)}</p>
-            <a href="/stem/algemeen/live" data-link class="btn-pill">Naar Algemeen Klasbord</a>
+            <a href="${withBase("/stem/algemeen/live")}" data-link class="btn-pill">Naar Algemeen Klasbord</a>
           </div>
         `;
       }

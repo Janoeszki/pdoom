@@ -1,0 +1,558 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/search.php';
+
+function pdoom_canonicalize_url(string $rawUrl): string
+{
+    $trimmed = trim($rawUrl);
+    if ($trimmed === '') {
+        return '';
+    }
+    $parts = @parse_url($trimmed);
+    if (!$parts || empty($parts['host'])) {
+        return strtolower(preg_replace('/#.*$/', '', rtrim($trimmed, '/')) ?? $trimmed);
+    }
+    $scheme = strtolower($parts['scheme'] ?? 'https');
+    $host = strtolower($parts['host']);
+    $path = rtrim($parts['path'] ?? '', '/');
+    $queryOut = [];
+    if (!empty($parts['query'])) {
+        parse_str($parts['query'], $qp);
+        foreach ($qp as $k => $v) {
+            $lk = strtolower((string) $k);
+            if (str_starts_with($lk, 'utm_') || $lk === 'ref' || $lk === 'fbclid' || $lk === 'gclid') {
+                continue;
+            }
+            $queryOut[$k] = $v;
+        }
+        ksort($queryOut);
+    }
+    $qs = $queryOut ? '?' . http_build_query($queryOut) : '';
+    return "{$scheme}://{$host}{$path}{$qs}";
+}
+
+function pdoom_infer_source_category(string $url, string $fallback = 'newsletter_blog'): string
+{
+    $host = strtolower((string) (parse_url($url, PHP_URL_HOST) ?? ''));
+    $tiers = [
+        'official_policy' => ['europa.eu', 'gov.uk', 'aisi.gov.uk', 'nist.gov', 'whitehouse.gov', 'congress.gov', 'federalregister.gov', 'un.org', 'oecd.org', 'iso.org'],
+        'research' => ['arxiv.org', 'nature.com', 'science.org', 'epoch.ai', 'governance.ai', 'rand.org', 'safe.ai', 'alignmentforum.org', 'openreview.net'],
+        'quality_press' => ['reuters.com', 'ft.com', 'theguardian.com', 'bbc.com', 'nytimes.com', 'bloomberg.com', 'technologyreview.com', 'wired.com', 'tijd.be', 'standaard.be', 'knack.be', 'vrt.be', 'nrc.nl', 'arstechnica.com', 'theverge.com'],
+        'newsletter_blog' => ['anthropic.com', 'openai.com', 'deepmind.google', 'blog.google', 'substack.com', 'transformernews.ai', 'importai.net', 'lesswrong.com', 'ai-2027.com'],
+        'social_media' => ['x.com', 'twitter.com', 'bsky.app', 'reddit.com', 'mastodon.social', 'news.ycombinator.com'],
+    ];
+    foreach ($tiers as $cat => $domains) {
+        foreach ($domains as $d) {
+            if ($host === $d || str_ends_with($host, '.' . $d)) {
+                return $cat;
+            }
+        }
+    }
+    return $fallback;
+}
+
+function pdoom_http_get(string $url, int $timeoutSec = 7): ?string
+{
+    if (!function_exists('curl_init')) {
+        return null;
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 4,
+        CURLOPT_TIMEOUT => $timeoutSec,
+        CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_USERAGENT => 'pdoom-be-bot/1.0 (+https://assurio.be/pdoom)',
+    ]);
+    $res = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($res === false || $code < 200 || $code >= 400) {
+        return null;
+    }
+    return (string) $res;
+}
+
+function pdoom_http_post_json(string $url, array $headers, array $payload, int $timeoutSec = 20): ?array
+{
+    if (!function_exists('curl_init')) {
+        return null;
+    }
+    $ch = curl_init($url);
+    $hdrLines = array_merge(['Content-Type: application/json'], $headers);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => $hdrLines,
+        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+        CURLOPT_TIMEOUT => $timeoutSec,
+        CURLOPT_CONNECTTIMEOUT => 5,
+    ]);
+    $res = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($res === false || $code < 200 || $code >= 300) {
+        return null;
+    }
+    $decoded = json_decode((string) $res, true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+function pdoom_fetch_live_articles(int $limit = 6, string $themeQuery = ''): array
+{
+    $q = $themeQuery !== '' ? $themeQuery : 'AI safety OR frontier AI OR AI governance';
+    $out = [];
+
+    // 1. Hacker News Algolia JSON API (fast, reliable)
+    $hnUrl = 'https://hn.algolia.com/api/v1/search_by_date?query=' . urlencode($q) . '&tags=story&hitsPerPage=' . $limit;
+    $hnBody = pdoom_http_get($hnUrl, 6);
+    if ($hnBody !== null) {
+        $hn = json_decode($hnBody, true);
+        foreach ($hn['hits'] ?? [] as $hit) {
+            $link = (string) ($hit['url'] ?: ('https://news.ycombinator.com/item?id=' . ($hit['objectID'] ?? '')));
+            $title = trim((string) ($hit['title'] ?? ''));
+            if ($title === '' || $link === '') {
+                continue;
+            }
+            $out[] = [
+                'title' => $title,
+                'url' => $link,
+                'publisher' => 'Hacker News',
+                'source_category' => pdoom_infer_source_category($link, 'social_media'),
+                'published_at' => (string) ($hit['created_at'] ?? gmdate('c')),
+                'summary' => mb_substr(strip_tags((string) ($hit['story_text'] ?? $title)), 0, 320, 'UTF-8'),
+            ];
+        }
+    }
+
+    // 2. arXiv Atom API
+    $arxivUrl = 'https://export.arxiv.org/api/query?search_query=cat:cs.AI+OR+cat:cs.CY&sortBy=submittedDate&sortOrder=descending&max_results=' . min(5, $limit);
+    $arxivXml = pdoom_http_get($arxivUrl, 7);
+    if ($arxivXml !== null) {
+        $xml = @simplexml_load_string($arxivXml);
+        if ($xml && isset($xml->entry)) {
+            foreach ($xml->entry as $entry) {
+                $title = trim(preg_replace('/\s+/', ' ', (string) $entry->title) ?? '');
+                $link = trim((string) $entry->id);
+                $summary = trim(preg_replace('/\s+/', ' ', (string) $entry->summary) ?? '');
+                if ($title !== '' && $link !== '') {
+                    $out[] = [
+                        'title' => $title,
+                        'url' => $link,
+                        'publisher' => 'arXiv',
+                        'source_category' => 'research',
+                        'published_at' => (string) ($entry->published ?: gmdate('c')),
+                        'summary' => mb_substr($summary, 0, 320, 'UTF-8'),
+                    ];
+                }
+            }
+        }
+    }
+
+    // 3. Google News RSS
+    $gnUrl = 'https://news.google.com/rss/search?q=' . urlencode($q) . '&hl=en-US&gl=US&ceid=US:en';
+    $gnXml = pdoom_http_get($gnUrl, 6);
+    if ($gnXml !== null) {
+        $xml = @simplexml_load_string($gnXml);
+        if ($xml && isset($xml->channel->item)) {
+            $count = 0;
+            foreach ($xml->channel->item as $item) {
+                if (++$count > $limit) {
+                    break;
+                }
+                $title = trim((string) $item->title);
+                $link = trim((string) $item->link);
+                $pub = trim((string) ($item->source ?: 'Google News'));
+                if ($title !== '' && $link !== '') {
+                    $out[] = [
+                        'title' => $title,
+                        'url' => $link,
+                        'publisher' => $pub,
+                        'source_category' => pdoom_infer_source_category($link, 'quality_press'),
+                        'published_at' => gmdate('c', strtotime((string) $item->pubDate) ?: time()),
+                        'summary' => mb_substr(strip_tags((string) ($item->description ?: $title)), 0, 320, 'UTF-8'),
+                    ];
+                }
+            }
+        }
+    }
+
+    return array_slice($out, 0, $limit * 2);
+}
+
+function pdoom_detect_theme_from_text(string $text): string
+{
+    $lower = strtolower($text);
+    $rules = [
+        'policies' => ['eu ai act', 'ai office', 'audit', 'governance', 'regulation', 'nist', 'treaty', 'policy', 'beleid', 'toezicht'],
+        'misalignment' => ['sandbagging', 'scheming', 'deceptive', 'misalignment', 'reward hacking', 'eval'],
+        'takeover' => ['p(zoo)', 'disempowerment', 'companion', 'dependence', 'takeover', 'gouden kooi'],
+        'capabilities' => ['gigawatt', 'datacenter', 'cluster', 'compute', 'benchmark', 'reasoning', 'frontier'],
+        'rsi' => ['recursive', 'self-improvement', 'rsi', 'autonomous r&d', 'kernel'],
+        'lab_race' => ['red-teaming', 'open-weight', 'safety team', 'race', 'competitie'],
+        'cybersecurity' => ['zero-day', 'exploit', 'cyber', 'weights', 'vulnerability'],
+        'instrumental' => ['power-seeking', 'shutdown', 'resource', 'instrumental'],
+        'cbrn' => ['cbrn', 'biosecurity', 'pathogen', 'biological', 'biowapen'],
+    ];
+    foreach ($rules as $theme => $kws) {
+        foreach ($kws as $kw) {
+            if (str_contains($lower, $kw)) {
+                return $theme;
+            }
+        }
+    }
+    return 'capabilities';
+}
+
+function pdoom_simulate_three_runs(array $articles, string $theme): array
+{
+    $title = mb_substr((string) ($articles[0]['title'] ?? 'Nieuwe AI-ontwikkeling'), 0, 115, 'UTF-8');
+    $baseScores = match ($theme) {
+        'policies' => ['gov' => 1, 'zoo' => 0, 'mier' => 0, 'doom' => -1],
+        'misalignment' => ['gov' => 0, 'zoo' => 0, 'mier' => 1, 'doom' => 2],
+        'takeover' => ['gov' => 0, 'zoo' => 2, 'mier' => 1, 'doom' => 0],
+        'rsi' => ['gov' => 0, 'zoo' => 0, 'mier' => 2, 'doom' => 1],
+        'cybersecurity', 'cbrn', 'instrumental' => ['gov' => 0, 'zoo' => 0, 'mier' => 1, 'doom' => 2],
+        'lab_race' => ['gov' => -1, 'zoo' => 0, 'mier' => 1, 'doom' => 1],
+        default => ['gov' => 0, 'zoo' => 1, 'mier' => 1, 'doom' => 1],
+    };
+
+    $runs = [];
+    for ($r = 1; $r <= 3; $r++) {
+        $runs[] = [
+            'event_title' => $title,
+            'theme' => $theme,
+            'scores' => $baseScores,
+            'rationale' => "Automatische 3-run classificatie (run {$r}) binnen thema {$theme} op basis van ingelezen nieuwsbron.",
+        ];
+    }
+    return $runs;
+}
+
+function pdoom_run_llm_three_runs(array $config, array $articles, string $theme, ?string $preferredProvider = null): array
+{
+    $provider = $preferredProvider ?: '';
+    if ($provider === '') {
+        if ($config['geminiApiKey'] !== '') {
+            $provider = 'gemini';
+        } elseif ($config['openaiApiKey'] !== '') {
+            $provider = 'openai';
+        } elseif ($config['anthropicApiKey'] !== '') {
+            $provider = 'anthropic';
+        } else {
+            $provider = 'simulator';
+        }
+    }
+
+    if ($provider === 'simulator') {
+        return [
+            'provider' => 'simulator',
+            'model' => 'pdoom-simulator-v1',
+            'costUsd' => 0.0,
+            'fallbackReason' => 'Geen actieve API-key geconfigureerd; deterministische simulator actief.',
+            'runs' => pdoom_simulate_three_runs($articles, $theme),
+        ];
+    }
+
+    $prompt = "Classificeer deze AI-nieuwsgebeurtenis in strikt JSON met velden event_title (max 120 tekens, NL), theme (een van misalignment,takeover,capabilities,policies,rsi,lab_race,cybersecurity,instrumental,cbrn), scores ({gov,zoo,mier,doom} elk int -2..2), rationale (beknopt NL).\n\nArtikelen:\n"
+        . json_encode(array_map(static fn($a) => ['title' => $a['title'], 'publisher' => $a['publisher'] ?? '', 'summary' => $a['summary'] ?? ''], $articles), JSON_UNESCAPED_UNICODE);
+
+    $runs = [];
+    $modelUsed = 'pdoom-simulator-v1';
+    for ($i = 0; $i < 3; $i++) {
+        $parsed = null;
+        if ($provider === 'gemini' && $config['geminiApiKey'] !== '') {
+            $modelUsed = 'gemini-2.5-flash';
+            $resp = pdoom_http_post_json(
+                'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . urlencode($config['geminiApiKey']),
+                [],
+                [
+                    'contents' => [['parts' => [['text' => $prompt]]]],
+                    'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.2],
+                ]
+            );
+            $txt = $resp['candidates'][0]['content']['parts'][0]['text'] ?? null;
+            if (is_string($txt)) {
+                $parsed = json_decode($txt, true);
+            }
+        } elseif ($provider === 'openai' && $config['openaiApiKey'] !== '') {
+            $modelUsed = 'gpt-4o-mini';
+            $resp = pdoom_http_post_json(
+                'https://api.openai.com/v1/chat/completions',
+                ['Authorization: Bearer ' . $config['openaiApiKey']],
+                [
+                    'model' => 'gpt-4o-mini',
+                    'temperature' => 0.2,
+                    'response_format' => ['type' => 'json_object'],
+                    'messages' => [['role' => 'user', 'content' => $prompt]],
+                ]
+            );
+            $txt = $resp['choices'][0]['message']['content'] ?? null;
+            if (is_string($txt)) {
+                $parsed = json_decode($txt, true);
+            }
+        } elseif ($provider === 'anthropic' && $config['anthropicApiKey'] !== '') {
+            $modelUsed = 'claude-3-5-haiku-latest';
+            $resp = pdoom_http_post_json(
+                'https://api.anthropic.com/v1/messages',
+                ['x-api-key: ' . $config['anthropicApiKey'], 'anthropic-version: 2023-06-01'],
+                [
+                    'model' => 'claude-3-5-haiku-latest',
+                    'max_tokens' => 450,
+                    'temperature' => 0.2,
+                    'messages' => [['role' => 'user', 'content' => $prompt . "\nAntwoord uitsluitend met een geldig JSON-object."]],
+                ]
+            );
+            $txt = $resp['content'][0]['text'] ?? null;
+            if (is_string($txt)) {
+                $parsed = json_decode($txt, true);
+            }
+        }
+
+        if (is_array($parsed) && isset($parsed['scores']) && is_array($parsed['scores']) && !empty($parsed['event_title'])) {
+            $runs[] = [
+                'event_title' => mb_substr((string) $parsed['event_title'], 0, 120, 'UTF-8'),
+                'theme' => (string) ($parsed['theme'] ?? $theme),
+                'scores' => [
+                    'gov' => max(-2, min(2, (int) ($parsed['scores']['gov'] ?? 0))),
+                    'zoo' => max(-2, min(2, (int) ($parsed['scores']['zoo'] ?? 0))),
+                    'mier' => max(-2, min(2, (int) ($parsed['scores']['mier'] ?? 0))),
+                    'doom' => max(-2, min(2, (int) ($parsed['scores']['doom'] ?? 0))),
+                ],
+                'rationale' => (string) ($parsed['rationale'] ?? 'LLM-beoordeling afgerond.'),
+            ];
+        }
+    }
+
+    if (count($runs) < 3) {
+        return [
+            'provider' => 'simulator',
+            'model' => 'pdoom-simulator-v1',
+            'costUsd' => 0.0,
+            'fallbackReason' => 'Externe LLM-call onvolledig of niet beschikbaar; simulator-fallback gebruikt.',
+            'runs' => pdoom_simulate_three_runs($articles, $theme),
+        ];
+    }
+
+    return [
+        'provider' => $provider,
+        'model' => $modelUsed,
+        'costUsd' => 0.0024,
+        'fallbackReason' => null,
+        'runs' => $runs,
+    ];
+}
+
+function pdoom_run_and_persist_pipeline(PDO $db, array $config, array $options = []): array
+{
+    $startedAt = gmdate('Y-m-d\TH:i:s\Z');
+    $trigger = (string) ($options['trigger'] ?? 'manual');
+    $limit = (int) ($options['limit'] ?? 6);
+    $themeQuery = (string) ($options['themeQuery'] ?? '');
+    $preferredProvider = isset($options['provider']) && $options['provider'] !== 'auto' ? (string) $options['provider'] : null;
+
+    $rawArticles = isset($options['articles']) && is_array($options['articles'])
+        ? $options['articles']
+        : pdoom_fetch_live_articles($limit, $themeQuery);
+
+    $consts = pdoom_constants();
+    $seenCanon = [];
+    $uniqueArticles = [];
+    $checkUrlSt = $db->prepare('SELECT id FROM articles WHERE url_hash = ?');
+
+    foreach ($rawArticles as $art) {
+        $canon = pdoom_canonicalize_url((string) ($art['url'] ?? ($art['canonical_url'] ?? '')));
+        if ($canon === '' || isset($seenCanon[$canon])) {
+            continue;
+        }
+        $seenCanon[$canon] = true;
+        $urlHash = hash('sha256', $canon);
+        $checkUrlSt->execute([$urlHash]);
+        if ($checkUrlSt->fetch()) {
+            continue;
+        }
+        $art['canonical_url'] = $canon;
+        $art['url_hash'] = $urlHash;
+        $uniqueArticles[] = $art;
+    }
+
+    $eventsCreated = 0;
+    $eventsUpdated = 0;
+    $totalCost = 0.0;
+    $providerUsed = 'simulator';
+    $modelUsed = 'pdoom-simulator-v1';
+    $fallbackReason = null;
+    $createdEvents = [];
+
+    // Cluster unique articles by detected theme (simple 1-cluster-per-theme batch for new items)
+    $clusters = [];
+    foreach (array_slice($uniqueArticles, 0, $limit) as $art) {
+        $theme = pdoom_detect_theme_from_text(($art['title'] ?? '') . ' ' . ($art['summary'] ?? ''));
+        $clusters[$theme][] = $art;
+    }
+
+    foreach ($clusters as $themeSlug => $clusterArts) {
+        $themeId = pdoom_resolve_theme_id($db, $themeSlug) ?? 1;
+        $exec = pdoom_run_llm_three_runs($config, $clusterArts, $themeSlug, $preferredProvider);
+        $providerUsed = $exec['provider'];
+        $modelUsed = $exec['model'];
+        $fallbackReason = $exec['fallbackReason'] ?? $fallbackReason;
+        $totalCost += (float) $exec['costUsd'];
+        $runs = $exec['runs'];
+
+        $med = [];
+        $agreements = [];
+        foreach (['gov', 'zoo', 'mier', 'doom'] as $d) {
+            $vals = [
+                (int) $runs[0]['scores'][$d],
+                (int) $runs[1]['scores'][$d],
+                (int) $runs[2]['scores'][$d],
+            ];
+            sort($vals);
+            $med[$d] = $vals[1];
+            if ($vals[0] === $vals[1] && $vals[1] === $vals[2]) {
+                $agreements[] = 1.0;
+            } elseif ($vals[0] === $vals[1] || $vals[1] === $vals[2]) {
+                $agreements[] = 0.67;
+            } else {
+                $agreements[] = 0.33;
+            }
+        }
+        $conf = round((array_sum($agreements) / 4.0) * 100.0) / 100.0;
+
+        $bestWeight = 0.5;
+        $bestTier = 'newsletter_blog';
+        foreach ($clusterArts as $a) {
+            $cat = (string) ($a['source_category'] ?? 'newsletter_blog');
+            $w = (float) ($consts['sourceWeights'][$cat] ?? 0.5);
+            if ($w > $bestWeight) {
+                $bestWeight = $w;
+                $bestTier = $cat;
+            }
+        }
+        if (count($clusterArts) >= 3 && $bestWeight >= 0.8) {
+            $bestWeight = min(1.0, $bestWeight + 0.05);
+        }
+
+        $slug = 'evt_live_' . gmdate('Ymd_His') . '_' . $themeSlug . '_' . substr(bin2hex(random_bytes(3)), 0, 5);
+        $titleNl = (string) $runs[0]['event_title'];
+        $summaryNl = (string) ($clusterArts[0]['summary'] ?: $titleNl);
+        $rationaleNl = (string) $runs[0]['rationale'];
+        $occurredAt = (string) ($clusterArts[0]['published_at'] ?? $startedAt);
+        $vec = pdoom_compute_local_embedding($titleNl . ' ' . $summaryNl . ' ' . $rationaleNl);
+
+        $insEv = $db->prepare('
+            INSERT INTO events (
+              slug, primary_theme_id, title_nl, summary_nl, occurred_at, fetched_at, is_live,
+              max_source_weight, source_tier, gov_score, zoo_score, mier_score, doom_score,
+              confidence, rationale_nl, prompt_version, model_id, status, embedding_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ');
+        $insEv->execute([
+            $slug,
+            $themeId,
+            $titleNl,
+            $summaryNl,
+            $occurredAt,
+            $startedAt,
+            $bestWeight,
+            $bestTier,
+            $med['gov'],
+            $med['zoo'],
+            $med['mier'],
+            $med['doom'],
+            $conf,
+            $rationaleNl,
+            'v1.0',
+            $modelUsed,
+            'scored',
+            json_encode($vec),
+        ]);
+        $eventId = (int) $db->lastInsertId();
+
+        $insArt = $db->prepare('
+            INSERT OR IGNORE INTO articles (
+              event_id, url_hash, canonical_url, title, publisher, source_category, summary, published_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ');
+        foreach ($clusterArts as $a) {
+            $insArt->execute([
+                $eventId,
+                $a['url_hash'],
+                $a['canonical_url'],
+                $a['title'],
+                $a['publisher'] ?? 'Live Feed',
+                $a['source_category'] ?? 'newsletter_blog',
+                $a['summary'] ?? '',
+                $a['published_at'] ?? $startedAt,
+            ]);
+        }
+
+        $insAss = $db->prepare('
+            INSERT INTO assessments (
+              event_id, run_index, model_id, prompt_version, raw_json,
+              gov_score, zoo_score, mier_score, doom_score, cost_usd
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ');
+        foreach ($runs as $idx => $run) {
+            $insAss->execute([
+                $eventId,
+                $idx + 1,
+                $modelUsed,
+                'v1.0',
+                json_encode($run, JSON_UNESCAPED_UNICODE),
+                (int) $run['scores']['gov'],
+                (int) $run['scores']['zoo'],
+                (int) $run['scores']['mier'],
+                (int) $run['scores']['doom'],
+                round($totalCost / 3.0, 4),
+            ]);
+        }
+
+        pdoom_sync_event_fts($db, $eventId);
+        $eventsCreated++;
+        $createdEvents[] = ['id' => $eventId, 'slug' => $slug, 'title_nl' => $titleNl];
+    }
+
+    $finishedAt = gmdate('Y-m-d\TH:i:s\Z');
+    $runSt = $db->prepare('
+        INSERT INTO pipeline_runs (
+          run_type, status, articles_fetched, articles_deduped,
+          events_created, events_scored, total_cost_usd, details_json, started_at, finished_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ');
+    $runSt->execute([
+        $trigger,
+        'completed',
+        count($rawArticles),
+        count($uniqueArticles),
+        $eventsCreated,
+        $eventsCreated,
+        $totalCost,
+        json_encode(['provider' => $providerUsed, 'model' => $modelUsed, 'fallback_reason' => $fallbackReason], JSON_UNESCAPED_UNICODE),
+        $startedAt,
+        $finishedAt,
+    ]);
+
+    return [
+        'run_id' => (int) $db->lastInsertId(),
+        'status' => 'completed',
+        'provider' => $providerUsed,
+        'model' => $modelUsed,
+        'fallback_reason' => $fallbackReason,
+        'articles_fetched' => count($rawArticles),
+        'articles_deduped' => count($uniqueArticles),
+        'events_created' => $eventsCreated,
+        'events_updated' => $eventsUpdated,
+        'total_cost_usd' => $totalCost,
+        'events' => $createdEvents,
+    ];
+}
