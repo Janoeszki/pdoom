@@ -148,8 +148,8 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
           <a class="nav-btn" href="${withBase("/motorkap")}" data-link data-nav-key="motorkap">3D Motorkap</a>
           <a class="nav-btn" href="${withBase("/verloop")}" data-link data-nav-key="verloop">Verloop</a>
           <a class="nav-btn" href="${withBase("/methode")}" data-link data-nav-key="methode">Methode</a>
+          <a class="nav-btn" href="${withBase("/faq")}" data-link data-nav-key="faq">FAQ</a>
           <a class="btn-pill" href="${withBase("/stem")}" data-link data-nav-key="stem">Stem QR</a>
-          <a class="nav-btn" href="${withBase("/admin")}" data-link data-nav-key="admin">Beheer</a>
         </nav>
       </div>
     </header>
@@ -176,6 +176,7 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
             <div><a href="${withBase("/motorkap")}" data-link>3D Motorkap (Three.js + LLM-runs)</a></div>
             <div><a href="${withBase("/verloop")}" data-link>Historisch verloop (2023 - heden)</a></div>
             <div><a href="${withBase("/methode")}" data-link>Cox Competing-Risks &amp; Simulator</a></div>
+            <div><a href="${withBase("/faq")}" data-link>FAQ &amp; Wetenschappelijke begrippenlijst</a></div>
           </div>
         </div>
 

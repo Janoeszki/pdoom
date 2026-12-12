@@ -5,6 +5,7 @@ import { renderHomePage } from "./pages/home.js";
 import { renderMotorkapPage } from "./pages/motorkap.js";
 import { renderVerloopPage } from "./pages/verloop.js";
 import { renderMethodePage } from "./pages/methode.js";
+import { renderFaqPage } from "./pages/faq.js";
 import { renderStemPage } from "./pages/stem.js";
 import { renderKlasbordPage } from "./pages/klasbord.js";
 import { renderEventDetailPage } from "./pages/event-detail.js";
@@ -57,6 +58,8 @@ router = createRouter({
         return renderVerloopPage(shell.mainEl, ctx);
       case "methode":
         return renderMethodePage(shell.mainEl, ctx);
+      case "faq":
+        return renderFaqPage(shell.mainEl, ctx);
       case "stem":
         return renderStemPage(shell.mainEl, ctx);
       case "klasbord":
