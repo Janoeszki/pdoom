@@ -834,7 +834,7 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
       );
       parsed = parseJsonFromLlmText(rawText);
     } else if (provider === "openrouter") {
-      const openrouterModel = model || "google/gemini-2.5-flash";
+      const openrouterModel = model || "openrouter/free";
       const schemaGuide = `Antwoord uitsluitend met geldig JSON met exact deze velden: {"event_title":"string (max 120 tekens NL)","theme":"een van: ${THEME_IDS.join(", ")}","scores":{"gov":int(-2..2),"zoo":int(-2..2),"mier":int(-2..2),"doom":int(-2..2)},"rationale":"beknopte NL toelichting"}.`;
       const body = {
         model: openrouterModel,
@@ -869,13 +869,14 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
       }
       const data = await res.json();
       const rawCost = Number(data?.usage?.cost);
+      const isFreeModel = openrouterModel === "openrouter/free" || openrouterModel.endsWith(":free");
       costUsd = Number.isFinite(rawCost) && rawCost >= 0
         ? rawCost
-        : estimateTokenCostUsd(
+        : (isFreeModel ? 0 : estimateTokenCostUsd(
           "openrouter",
           data?.usage?.prompt_tokens,
           data?.usage?.completion_tokens
-        );
+        ));
       const rawText = data?.choices?.[0]?.message?.content || "";
       parsed = parseJsonFromLlmText(rawText);
     } else if (provider === "anthropic") {
@@ -1006,7 +1007,7 @@ export function resolveLlmExecution(p = {}) {
 
   const openrouterModel = (typeof p.openrouterModel === "string" && p.openrouterModel.trim()) ||
     (requestedRaw === "openrouter" && p.model ? String(p.model).trim() : "") ||
-    "google/gemini-2.5-flash";
+    "openrouter/free";
 
   const geminiModel = (typeof p.geminiModel === "string" && p.geminiModel.trim()) ||
     (requestedRaw === "gemini" && p.model ? String(p.model).trim() : "") ||
@@ -1238,15 +1239,6 @@ function loadRecentEventsForClustering(db) {
   });
 }
 
-function getTodaySpentUsd(db) {
-  const row = db.prepare(`
-    SELECT COALESCE(SUM(total_cost_usd), 0) AS spent
-    FROM pipeline_runs
-    WHERE date(started_at) = date('now')
-  `).get();
-  return Number(row?.spent) || 0;
-}
-
 /**
  * End-to-end live or provided-article ingestion, deduplication, 72h clustering,
  * 3-run LLM classification, embedding computation, and SQLite + FTS5 persistence.
@@ -1303,18 +1295,7 @@ export async function runAndPersistPipeline(db, config = {}, options = {}) {
 
     const articlesDeduped = newArticles.length;
     const existingEvents = loadRecentEventsForClustering(db);
-
-    // Enforce daily LLM cost budget
-    const dailyBudget = Number.isFinite(Number(config.dailyLlmBudgetUsd))
-      ? Number(config.dailyLlmBudgetUsd)
-      : 2.0;
-    const spentToday = getTodaySpentUsd(db);
-    let effectiveProvider = options.provider || "auto";
-    let budgetFallbackReason = null;
-    if (effectiveProvider !== "simulator" && spentToday >= dailyBudget) {
-      effectiveProvider = "simulator";
-      budgetFallbackReason = `Dagelijks LLM-budget ($${dailyBudget.toFixed(2)}) bereikt`;
-    }
+    const effectiveProvider = options.provider || "auto";
 
     if (newArticles.length === 0) {
       const execPreview = resolveLlmExecution({
@@ -1342,7 +1323,7 @@ export async function runAndPersistPipeline(db, config = {}, options = {}) {
         JSON.stringify({
           provider: execPreview.provider,
           model: execPreview.model,
-          fallback_reason: budgetFallbackReason || execPreview.fallbackReason,
+          fallback_reason: execPreview.fallbackReason,
           source_statuses: sourceStatuses
         }),
         startedAt,
@@ -1354,7 +1335,7 @@ export async function runAndPersistPipeline(db, config = {}, options = {}) {
         status,
         provider: execPreview.provider,
         model: execPreview.model,
-        fallback_reason: budgetFallbackReason || execPreview.fallbackReason,
+        fallback_reason: execPreview.fallbackReason,
         articles_fetched: articlesFetched,
         articles_deduped: 0,
         events_created: 0,
@@ -1380,7 +1361,7 @@ export async function runAndPersistPipeline(db, config = {}, options = {}) {
       fetchImpl: options.fetchImpl
     });
 
-    const fallbackReason = budgetFallbackReason || pipelineRes.llm_fallback_reason;
+    const fallbackReason = pipelineRes.llm_fallback_reason;
 
     // Precompute embeddings before SQLite transaction
     const preparedEvents = [];

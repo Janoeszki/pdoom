@@ -19,7 +19,7 @@ Volledige full-stack webapplicatie van de cursisten **SyntraPXL Full stack & AI 
   - 1-klik **JA / NEE** stemmen met optionele NEE-verdieping (`regie`, `zoo`, `mier`), topthema-keuze, 10-minuten wijzigingsvenster, 24-uur cooldown, honeypot en `/24` IP-prefix burst-limiet.
   - Live Klasbord (`/stem/:groep/live`) met SSE-updates (`/api/v1/stream/votes/:slug`), offline ISO-18004 QR-generator, downloadbare 1200x1600 QR-poster, **1200x630 PNG Share Studio** en server-side Open Graph endpoints (`/share/:vote` en `/share/:vote/og.svg`).
 - **Beheerpaneel (`/admin`, `src/server/routes/api-admin.js`)**:
-  - Sessiecookie-authenticatie (HMAC-SHA256), kostenoverzicht (`DAILY_LLM_BUDGET_USD`), handmatig live nieuws ophalen met providerkeuze, Laag 1 mijlpalen CRUD, redactionele event-overrides (`manual_override`) en stemgroepenbeheer.
+  - Sessiecookie-authenticatie (HMAC-SHA256), LLM-kostenoverzicht, handmatig live nieuws ophalen met providerkeuze, Laag 1 mijlpalen CRUD, redactionele event-overrides (`manual_override`) en stemgroepenbeheer.
 
 ## Installatie & `.env`-configuratie
 
@@ -35,13 +35,14 @@ Volledige full-stack webapplicatie van de cursisten **SyntraPXL Full stack & AI 
 | `DB_PATH` | `./data/pdoom.sqlite` | Pad naar de SQLite-databank (WAL + FTS5) |
 | `ADMIN_PASSWORD` | `syntrapxl-admin` | Wachtwoord voor `/admin` en `/api/v1/admin/*` |
 | `SESSION_SECRET` | `change-me-in-production` | Geheim voor HMAC-SHA256 admin-sessiecookies |
+| `OPENROUTER_API_KEY` | *(leeg)* | Optionele OpenRouter API-sleutel (heeft voorrang bij `Auto`) |
+| `OPENROUTER_MODEL` | `openrouter/free` | OpenRouter-modelnaam voor 3-run classificatie |
 | `GEMINI_API_KEY` | *(leeg)* | Optionele Google Gemini API-sleutel (live classificatie + embeddings) |
 | `OPENAI_API_KEY` | *(leeg)* | Optionele OpenAI API-sleutel (live classificatie + embeddings) |
 | `ANTHROPIC_API_KEY` | *(leeg)* | Optionele Anthropic API-sleutel (live classificatie) |
 | `MEILISEARCH_URL` | *(leeg)* | Optionele Meilisearch-instantie (valt terug op SQLite FTS5 + vectoren) |
 | `MEILISEARCH_API_KEY` | *(leeg)* | Optionele Meilisearch API-sleutel |
 | `SCHEDULER_ENABLED` | `true` | Schakelt automatische achtergrond-ingestie in (`true`/`false`) |
-| `DAILY_LLM_BUDGET_USD` | `2.00` | Dagelijks LLM-kostenplafond in USD voor automatische simulator-fallback |
 
 ## Beschikbare commando's
 

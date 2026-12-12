@@ -278,7 +278,7 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
     for ($i = 0; $i < 3; $i++) {
         $parsed = null;
         if ($provider === 'openrouter' && $config['openrouterApiKey'] !== '') {
-            $modelUsed = $config['openrouterModel'] !== '' ? $config['openrouterModel'] : 'google/gemini-2.5-flash';
+            $modelUsed = $config['openrouterModel'] !== '' ? $config['openrouterModel'] : 'openrouter/free';
             $resp = pdoom_http_post_json(
                 'https://openrouter.ai/api/v1/chat/completions',
                 [
@@ -296,10 +296,11 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
                     ],
                 ]
             );
+            $isFreeModel = $modelUsed === 'openrouter/free' || str_ends_with($modelUsed, ':free');
             if (isset($resp['usage']['cost']) && is_numeric($resp['usage']['cost'])) {
                 $totalCost += (float) $resp['usage']['cost'];
             } else {
-                $totalCost += 0.0008;
+                $totalCost += $isFreeModel ? 0.0 : 0.0008;
             }
             $txt = $resp['choices'][0]['message']['content'] ?? null;
             if (is_string($txt)) {

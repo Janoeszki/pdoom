@@ -63,11 +63,10 @@ function pdoom_load_config(?string $appRoot = null): array
         'adminPassword' => pdoom_env($dotenv, 'ADMIN_PASSWORD', 'syntrapxl-admin'),
         'sessionSecret' => pdoom_env($dotenv, 'SESSION_SECRET', 'pdoom-syntrapxl-dev-secret'),
         'openrouterApiKey' => pdoom_env($dotenv, 'OPENROUTER_API_KEY', ''),
-        'openrouterModel' => pdoom_env($dotenv, 'OPENROUTER_MODEL', 'google/gemini-2.5-flash'),
+        'openrouterModel' => pdoom_env($dotenv, 'OPENROUTER_MODEL', 'openrouter/free'),
         'geminiApiKey' => pdoom_env($dotenv, 'GEMINI_API_KEY', ''),
         'openaiApiKey' => pdoom_env($dotenv, 'OPENAI_API_KEY', ''),
         'anthropicApiKey' => pdoom_env($dotenv, 'ANTHROPIC_API_KEY', ''),
-        'dailyLlmBudgetUsd' => (float) pdoom_env($dotenv, 'DAILY_LLM_BUDGET_USD', '2.00'),
     ];
 }
 
