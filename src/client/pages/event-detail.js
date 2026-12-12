@@ -65,7 +65,7 @@ export async function renderEventDetailPage(mainEl, { params }) {
       <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
         <a href="${withBase("/")}" data-link class="btn-pill-outline">&larr; Terug naar overzicht</a>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <a href="${withBase("/motorkap")}" data-link class="btn-pill-dark">Bekijk in 3D Motorkap</a>
+          <a href="${withBase("/motorkap?focus=" + encodeURIComponent(ev.slug))}" data-link class="btn-pill-dark">Bekijk in 3D Motorkap</a>
         </div>
       </div>
 

@@ -53,7 +53,9 @@ router = createRouter({
         return renderMotorkapPage(shell.mainEl, {
           navigate: ctx.navigate,
           initialMode: query.get("mode") || appState.activeMode || "news",
-          initialGroup: query.get("groep") || appState.activeGroup || "algemeen"
+          initialGroup: query.get("groep") || appState.activeGroup || "algemeen",
+          initialFocusSlug: query.get("focus") || "",
+          initialHillSlug: query.get("hill") || ""
         });
       case "verloop":
         return renderVerloopPage(shell.mainEl, ctx);

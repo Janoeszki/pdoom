@@ -3,17 +3,36 @@ import { THEMES } from "../../shared/schema.js";
 import { computeCox, CURRENT_DRIVERS } from "../../shared/risk-engine.js";
 import { createTextContourTexture, updateTextContourTexture } from "./text-contour-texture.js";
 
-const DEFAULT_HILL_COORDS = [
-  { x: -34, z: -26 }, // misalignment
-  { x: 0, z: -34 },   // takeover
-  { x: 34, z: -24 },  // capabilities
-  { x: -36, z: 4 },   // policies
-  { x: 0, z: 0 },     // rsi
-  { x: 36, z: 6 },    // lab_race
-  { x: -30, z: 32 },  // cybersecurity
-  { x: 4, z: 34 },    // instrumental
-  { x: 32, z: 30 }    // cbrn
-];
+export const DEFAULT_HILL_COORDS = Object.freeze({
+  rsi: { x: 0, z: 0 },
+  misalignment: { x: -10, z: -32 },
+  cbrn: { x: 20, z: -32 },
+  lab_race: { x: 34, z: -8 },
+  policies: { x: 28, z: 22 },
+  instrumental: { x: 4, z: 34 },
+  takeover: { x: -24, z: 26 },
+  capabilities: { x: -34, z: 2 },
+  cybersecurity: { x: -36, z: -24 }
+});
+
+export const NEURAL_LINKS = Object.freeze([
+  // 6 RSI Core Pathways
+  Object.freeze({ from: "capabilities", to: "rsi", label: "Compute & schaling versnellen RSI", kind: "rsi", color: "#FBBA00" }),
+  Object.freeze({ from: "rsi", to: "misalignment", label: "Snellere iteratie verhoogt alignmentdruk", kind: "rsi", color: "#FF3521" }),
+  Object.freeze({ from: "rsi", to: "lab_race", label: "RSI-voorsprong verscherpt lab-race", kind: "rsi", color: "#FF6253" }),
+  Object.freeze({ from: "rsi", to: "instrumental", label: "Autonome R&D vergroot machtsbehoud", kind: "rsi", color: "#FF3521" }),
+  Object.freeze({ from: "rsi", to: "cybersecurity", label: "Geautomatiseerde exploit-keten", kind: "rsi", color: "#FF6253" }),
+  Object.freeze({ from: "rsi", to: "takeover", label: "Autonome workflows -> afhankelijkheid", kind: "rsi", color: "#FBBA00" }),
+  // 8 Cross-Theme & Governance Pathways
+  Object.freeze({ from: "policies", to: "rsi", label: "Compute-drempels & audits remmen RSI", kind: "gov", color: "#009B48" }),
+  Object.freeze({ from: "policies", to: "lab_race", label: "Regulering tempert frontier-race", kind: "gov", color: "#009B48" }),
+  Object.freeze({ from: "misalignment", to: "policies", label: "AISI-evals sturen nieuwe regelgeving", kind: "cross", color: "#009B48" }),
+  Object.freeze({ from: "capabilities", to: "takeover", label: "Capabele agents -> Gouden Kooi p(zoo)", kind: "cross", color: "#FBBA00" }),
+  Object.freeze({ from: "capabilities", to: "lab_race", label: "Schaalsprong voedt race-druk", kind: "cross", color: "#8C95A6" }),
+  Object.freeze({ from: "misalignment", to: "takeover", label: "Subtiele sturing -> p(zoo)", kind: "cross", color: "#FBBA00" }),
+  Object.freeze({ from: "cybersecurity", to: "cbrn", label: "Gewichtendiefstal -> proliferatierisico", kind: "cross", color: "#FF3521" }),
+  Object.freeze({ from: "instrumental", to: "cbrn", label: "Escalatie zonder menselijke noodrem", kind: "cross", color: "#FF3521" })
+]);
 
 const SYNTRA_SAFE_COLORS = [
   "#FF3521",
@@ -24,6 +43,8 @@ const SYNTRA_SAFE_COLORS = [
   "#920000"
 ];
 
+const THEME_BY_ID = new Map(THEMES.map((t) => [t.id, t]));
+
 /**
  * Ensure any color used in 3D shaders/beacons stays strictly within the SyntraPXL palette (no purple, visible on dark #12151B).
  */
@@ -32,39 +53,83 @@ function sanitizeAccentHex(hex, fallbackIndex = 0) {
     return SYNTRA_SAFE_COLORS[fallbackIndex % SYNTRA_SAFE_COLORS.length];
   }
   const upper = hex.toUpperCase();
-  if (upper === "#22262D" || upper === "#1A1D22" || upper === "#12151B") {
-    return "#8C95A6";
-  }
-  if (upper === "#4E5460") {
+  if (upper === "#22262D" || upper === "#1A1D22" || upper === "#12151B" || upper === "#4E5460") {
     return "#8C95A6";
   }
   const r = parseInt(upper.slice(1, 3), 16);
   const g = parseInt(upper.slice(3, 5), 16);
   const b = parseInt(upper.slice(5, 7), 16);
-  // Reject purple hues (high blue + red, low green)
   if (b > 95 && r > 70 && g < Math.min(r, b) * 0.75) {
     return SYNTRA_SAFE_COLORS[fallbackIndex % SYNTRA_SAFE_COLORS.length];
   }
   return upper;
 }
 
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatDateBadge(iso) {
+  if (!iso) return "Recent";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
+  const months = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+  return `${String(d.getUTCDate()).padStart(2, "0")} ${months[d.getUTCMonth()] || ""}`.trim();
+}
+
+function getTopDriverChip(scores) {
+  const s = scores || {};
+  const entries = [
+    { key: "DOOM", val: Number(s.doom || 0), color: "#FF3521" },
+    { key: "ZOO", val: Number(s.zoo || 0), color: "#FBBA00" },
+    { key: "MIER", val: Number(s.mier || 0), color: "#D0D3D8" },
+    { key: "GOV", val: Number(s.gov || 0), color: "#009B48" }
+  ];
+  entries.sort((a, b) => Math.abs(b.val) - Math.abs(a.val));
+  const top = entries[0];
+  if (!top || top.val === 0) return { label: "NEUTRAAL", color: "#8C95A6" };
+  return {
+    label: `${top.key} ${top.val > 0 ? "+" : ""}${Math.round(top.val)}`,
+    color: top.color
+  };
+}
+
+function shortThemeTitle(name) {
+  const raw = String(name || "").split("&")[0].split("(")[0].trim();
+  return raw || "Thema";
+}
+
+function getDefaultCoordsForSlug(slug, idx = 0) {
+  if (slug && DEFAULT_HILL_COORDS[slug]) {
+    return DEFAULT_HILL_COORDS[slug];
+  }
+  const angle = (idx / 9) * Math.PI * 2;
+  return { x: Math.cos(angle) * 30, z: Math.sin(angle) * 30 };
+}
+
 function buildDefaultHills(drivers = CURRENT_DRIVERS) {
   return THEMES.map((theme, idx) => {
-    const pos = DEFAULT_HILL_COORDS[idx] || { x: 0, z: 0 };
+    const pos = getDefaultCoordsForSlug(theme.id, idx);
     const dom = theme.primary_drivers[0] || "doom";
     const drvVal = Number.isFinite(drivers[dom]) ? drivers[dom] : 0.2;
-    const baseHeight = 7.5 + Math.max(0, drvVal) * 4.5 + (idx % 3) * 1.4;
+    const baseHeight = (theme.id === "rsi" ? 10.5 : 7.5) + Math.max(0, drvVal) * 4.5 + (idx % 3) * 1.1;
     return {
       id: theme.id,
       slug: theme.id,
       name: theme.name,
-      accentHex: sanitizeAccentHex(theme.accent_hex, idx),
+      description_nl: theme.description_nl,
+      accentHex: sanitizeAccentHex(theme.id === "rsi" ? "#FBBA00" : theme.accent_hex, idx),
       x: pos.x,
       z: pos.z,
       height: baseHeight,
       impact: drvVal,
       dominantDriver: dom,
-      eventCount: 1
+      eventCount: 1,
+      articleCount: 1
     };
   });
 }
@@ -78,21 +143,29 @@ function normalizeData(rawData, forcedMode) {
   const activeResult = data.activeResult || (mode === "bayes" ? bayes : cox);
 
   let hills = Array.isArray(data.hills) && data.hills.length > 0
-    ? data.hills.map((h, idx) => ({
-        id: h.id || h.slug || THEMES[idx % THEMES.length].id,
-        slug: h.slug || h.id || THEMES[idx % THEMES.length].id,
-        name: h.name || THEMES[idx % THEMES.length].name,
-        accentHex: sanitizeAccentHex(h.accentHex || h.accent_hex, idx),
-        x: Number.isFinite(h.x) ? h.x : DEFAULT_HILL_COORDS[idx % 9].x,
-        z: Number.isFinite(h.z) ? h.z : DEFAULT_HILL_COORDS[idx % 9].z,
-        height: Number.isFinite(h.height) ? h.height : 8.5,
-        impact: Number.isFinite(h.impact) ? h.impact : 0.3,
-        dominantDriver: h.dominantDriver || "doom",
-        eventCount: Number.isFinite(h.eventCount) ? h.eventCount : 0
-      }))
+    ? data.hills.map((h, idx) => {
+        const slug = h.slug || (typeof h.id === "string" ? h.id : THEMES[idx % THEMES.length].id);
+        const themeMeta = THEME_BY_ID.get(slug) || THEMES[idx % THEMES.length];
+        const defPos = getDefaultCoordsForSlug(slug, idx);
+        const rawAccent = slug === "rsi" ? "#FBBA00" : (h.accentHex || h.accent_hex || themeMeta.accent_hex);
+        return {
+          id: h.id || slug,
+          slug,
+          name: h.name || themeMeta.name,
+          description_nl: h.description_nl || themeMeta.description_nl || "",
+          accentHex: sanitizeAccentHex(rawAccent, idx),
+          x: Number.isFinite(h.x) ? h.x : defPos.x,
+          z: Number.isFinite(h.z) ? h.z : defPos.z,
+          height: Number.isFinite(h.height) ? h.height : (slug === "rsi" ? 11.5 : 8.5),
+          impact: Number.isFinite(h.impact) ? h.impact : 0.3,
+          dominantDriver: h.dominantDriver || themeMeta.primary_drivers[0] || "doom",
+          eventCount: Number.isFinite(h.eventCount) ? h.eventCount : 0,
+          articleCount: 0
+        };
+      })
     : buildDefaultHills(drivers);
 
-  // Normalize coordinate scale if backend supplies compact [-1..1] or [-10..10] coordinates
+  // Normalize coordinate scale if compact coordinates are provided
   let maxAbsCoord = 0;
   for (let i = 0; i < hills.length; i++) {
     maxAbsCoord = Math.max(maxAbsCoord, Math.abs(hills[i].x), Math.abs(hills[i].z));
@@ -103,7 +176,6 @@ function normalizeData(rawData, forcedMode) {
     hills = hills.map((h) => ({ ...h, x: h.x * 3.0, z: h.z * 3.0 }));
   }
 
-  // Apply gentle mode shift so toggling news vs bayes visibly reshapes hill heights
   const modeFactor = mode === "bayes"
     ? (bayes && cox && cox.probs && bayes.probs
         ? {
@@ -117,9 +189,10 @@ function normalizeData(rawData, forcedMode) {
 
   hills = hills.map((h) => {
     const scale = Math.max(0.72, Math.min(1.42, modeFactor[h.dominantDriver] || 1));
+    const minPeak = h.slug === "rsi" ? 8.5 : 4.5;
     return {
       ...h,
-      targetHeight: Math.max(4.5, Math.min(19.5, h.height * scale))
+      targetHeight: Math.max(minPeak, Math.min(19.5, h.height * scale))
     };
   });
 
@@ -130,11 +203,35 @@ function normalizeData(rawData, forcedMode) {
   }
 
   const rawBeacons = Array.isArray(data.beacons) ? data.beacons : [];
-  const beacons = rawBeacons.map((b, idx) => {
+  const hillCounters = new Map();
+  let beacons = rawBeacons.map((b, idx) => {
     const hill = hillById.get(b.hillId) || hillById.get(b.themeSlug) || hills[idx % hills.length];
-    const angle = idx * 2.39996; // Golden angle spread when offset missing
-    const offsetX = Number.isFinite(b.offsetX) ? b.offsetX : Math.cos(angle) * 3.2;
-    const offsetZ = Number.isFinite(b.offsetZ) ? b.offsetZ : Math.sin(angle) * 3.2;
+    const hKey = hill ? String(hill.id) : String(idx);
+    const idxInHill = hillCounters.get(hKey) || 0;
+    hillCounters.set(hKey, idxInHill + 1);
+
+    const radius = 5.6 + idxInHill * 2.3;
+    const angle = idxInHill * 2.39996 + idx * 0.7;
+    const offsetX = Number.isFinite(b.offsetX) && Math.hypot(b.offsetX, b.offsetZ || 0) >= 3.2
+      ? b.offsetX
+      : Math.cos(angle) * radius;
+    const offsetZ = Number.isFinite(b.offsetZ) && Math.hypot(b.offsetX || 0, b.offsetZ) >= 3.2
+      ? b.offsetZ
+      : Math.sin(angle) * radius;
+
+    const articles = Array.isArray(b.articles) ? b.articles : [];
+    const articleCount = articles.length > 0 ? articles.length : 1;
+    if (hill) {
+      hill.articleCount = (hill.articleCount || 0) + articleCount;
+    }
+
+    const occurredMs = b.occurred_at ? Date.parse(b.occurred_at) : 0;
+    const scores = b.scores || { gov: 0, zoo: 0, mier: 0, doom: 0 };
+    const connectsToRsi =
+      (b.themeSlug === "rsi" || (hill && hill.slug === "rsi")) ||
+      Number(scores.mier || 0) >= 1 ||
+      Number(scores.doom || 0) >= 2;
+
     return {
       ...b,
       hillId: hill ? hill.id : b.hillId,
@@ -142,9 +239,23 @@ function normalizeData(rawData, forcedMode) {
       themeName: b.themeName || (hill ? hill.name : "Thema"),
       worldX: (hill ? hill.x : 0) + offsetX,
       worldZ: (hill ? hill.z : 0) + offsetZ,
-      colorHex: sanitizeAccentHex(b.colorHex || (hill && hill.accentHex), idx)
+      colorHex: sanitizeAccentHex(b.colorHex || (hill && hill.accentHex), idx),
+      articles,
+      articleCount,
+      scores,
+      connectsToRsi,
+      occurredMs: Number.isNaN(occurredMs) ? 0 : occurredMs,
+      isRecent: Boolean(b.is_live)
     };
   });
+
+  // Flag top 3 newest events + any live events as NIEUW
+  const sortedIndices = beacons
+    .map((b, idx) => ({ idx, ms: b.occurredMs }))
+    .sort((a, b) => b.ms - a.ms);
+  for (let i = 0; i < Math.min(3, sortedIndices.length); i++) {
+    beacons[sortedIndices[i].idx].isRecent = true;
+  }
 
   return {
     mode,
@@ -155,7 +266,7 @@ function normalizeData(rawData, forcedMode) {
     activeResult,
     stats: data.stats || {
       eventsCount: beacons.length,
-      articlesCount: beacons.reduce((acc, item) => acc + (Array.isArray(item.articles) ? item.articles.length : 1), 0),
+      articlesCount: beacons.reduce((acc, item) => acc + item.articleCount, 0),
       milestonesCount: 18
     },
     hills,
@@ -173,7 +284,7 @@ function evaluateTerrainHeight(x, z, hills) {
     0.26 * Math.cos(x * 0.29 + z * 0.24) +
     1.15;
 
-  const sigma2 = 2 * 9.6 * 9.6;
+  const sigma2 = 2 * 9.2 * 9.2;
   for (let i = 0; i < hills.length; i++) {
     const h = hills[i];
     const dx = x - h.x;
@@ -191,7 +302,7 @@ function getDominantColorAt(x, z, hills, colorOut) {
   let g = 0;
   let b = 0;
   const tmp = new THREE.Color();
-  const sigma2 = 2 * 13.5 * 13.5;
+  const sigma2 = 2 * 13.0 * 13.0;
 
   for (let i = 0; i < hills.length; i++) {
     const h = hills[i];
@@ -208,10 +319,191 @@ function getDominantColorAt(x, z, hills, colorOut) {
   colorOut.setRGB(r / totalWeight, g / totalWeight, b / totalWeight);
 }
 
+// ---------- Spatial Label CSS Injection ----------
+
+function injectSpatialLabelStyles() {
+  if (typeof document === "undefined") return;
+  if (document.getElementById("pdoom-motorkap-spatial-css")) return;
+
+  const style = document.createElement("style");
+  style.id = "pdoom-motorkap-spatial-css";
+  style.textContent = `
+    .mk-spatial-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 2;
+      font-family: "Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .mk-node-label {
+      position: absolute;
+      left: 0;
+      top: 0;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.16s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      will-change: transform, opacity;
+      text-align: left;
+      appearance: none;
+      font-family: inherit;
+    }
+    .mk-node-label.is-hidden {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+    .mk-node-label.is-dimmed {
+      opacity: 0.24;
+    }
+    .mk-node-label.is-rsi {
+      background: rgba(18, 21, 27, 0.94);
+      border: 1.5px solid #FBBA00;
+      border-radius: 14px;
+      padding: 7px 11px;
+      min-width: 175px;
+      max-width: 230px;
+      color: #FFFFFF;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 0 0 18px rgba(251, 186, 0, 0.28);
+      backdrop-filter: blur(10px);
+    }
+    .mk-node-label.is-rsi:hover,
+    .mk-node-label.is-rsi.is-active {
+      border-color: #FF3521;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 24px rgba(255, 53, 33, 0.45);
+    }
+    .mk-node-label.is-hill {
+      background: rgba(26, 29, 34, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+      padding: 5px 11px;
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(10px);
+    }
+    .mk-node-label.is-hill:hover,
+    .mk-node-label.is-hill.is-active {
+      border-color: #FBBA00;
+      background: rgba(34, 38, 45, 0.96);
+    }
+    .mk-node-label.is-beacon {
+      background: rgba(18, 21, 27, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      padding: 6px 10px;
+      width: 214px;
+      color: #FFFFFF;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(10px);
+    }
+    .mk-node-label.is-beacon.is-recent {
+      border-color: rgba(251, 186, 0, 0.72);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 0 0 14px rgba(251, 186, 0, 0.22);
+    }
+    .mk-node-label.is-beacon:hover,
+    .mk-node-label.is-beacon.is-active {
+      border-color: #FFFFFF;
+      background: rgba(26, 29, 34, 0.98);
+    }
+    .mk-lbl-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-block;
+    }
+    .mk-lbl-pulse {
+      animation: mk-dot-pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes mk-dot-pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.7; }
+    }
+    .mk-lbl-rsi-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #FBBA00;
+      margin-bottom: 2px;
+    }
+    .mk-lbl-rsi-title {
+      font-size: 12.5px;
+      font-weight: 900;
+      color: #FFFFFF;
+      line-height: 1.2;
+    }
+    .mk-lbl-rsi-meta {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      color: #D0D3D8;
+      margin-top: 2px;
+    }
+    .mk-lbl-hill-name {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #FFFFFF;
+    }
+    .mk-lbl-hill-meta {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      color: #8C95A6;
+    }
+    .mk-lbl-b-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 9.5px;
+      margin-bottom: 3px;
+    }
+    .mk-lbl-new-pill {
+      background: #FF3521;
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      letter-spacing: 0.05em;
+    }
+    .mk-lbl-date-pill {
+      color: #8C95A6;
+      font-weight: 600;
+    }
+    .mk-lbl-b-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: #FFFFFF;
+      margin-bottom: 4px;
+    }
+    .mk-lbl-b-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 9.5px;
+      color: #D0D3D8;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 // ---------- Custom GLSL Shaders ----------
 
 const TERRAIN_VERTEX_SHADER = `
   uniform float uTime;
+  uniform float uRsiIntensity;
   attribute vec3 aHillColor;
   attribute float aRidge;
 
@@ -230,7 +522,9 @@ const TERRAIN_VERTEX_SHADER = `
     vec3 pos = position;
     float elevFactor = clamp(pos.y / 15.0, 0.0, 1.0);
     float wave = sin(pos.x * 0.12 + uTime * 0.78) * cos(pos.z * 0.12 - uTime * 0.62);
-    pos.y += wave * (0.10 + 0.24 * elevFactor);
+    float rDist = length(pos.xz);
+    float rsiRipple = sin(rDist * 0.24 - uTime * 1.65) * exp(-rDist * 0.032) * (0.22 + 0.18 * uRsiIntensity);
+    pos.y += wave * (0.10 + 0.24 * elevFactor) + rsiRipple;
 
     vec4 worldPosition = modelMatrix * vec4(pos, 1.0);
     vWorldPos = worldPosition.xyz;
@@ -258,20 +552,16 @@ const TERRAIN_FRAGMENT_SHADER = `
   varying float vRidge;
 
   void main() {
-    // Scroll flowing text-contour texture across terrain
-    vec2 flowUv = vUv * vec2(2.6, 2.2) + vec2(uTime * 0.0085, -uTime * 0.0045);
+    vec2 flowUv = vUv * vec2(2.4, 2.0) + vec2(uTime * 0.006, -uTime * 0.003);
     vec4 texSample = texture2D(uTex, flowUv);
-    float textLuminance = dot(texSample.rgb, vec3(0.299, 0.587, 0.114));
+    float texLuminance = dot(texSample.rgb, vec3(0.299, 0.587, 0.114));
 
-    // Crisp topographic elevation contours
-    float bands = abs(fract(vElevation * 1.18) - 0.5);
+    float bands = abs(fract(vElevation * 1.15) - 0.5);
     float contourLine = 1.0 - smoothstep(0.0, 0.055, bands);
 
-    // Subtle secondary finer contours
-    float fineBands = abs(fract(vElevation * 3.54) - 0.5);
-    float fineLine = (1.0 - smoothstep(0.0, 0.045, fineBands)) * 0.35;
+    float fineBands = abs(fract(vElevation * 3.45) - 0.5);
+    float fineLine = (1.0 - smoothstep(0.0, 0.045, fineBands)) * 0.34;
 
-    // Fresnel edge highlight along ridge silhouettes
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
     vec3 norm = normalize(vNormal);
     float fresnel = pow(1.0 - clamp(abs(dot(norm, viewDir)), 0.0, 1.0), 2.3);
@@ -279,23 +569,19 @@ const TERRAIN_FRAGMENT_SHADER = `
     float elevNorm = smoothstep(0.8, 15.5, vElevation);
     vec3 baseDark = mix(vec3(0.071, 0.082, 0.106), vec3(0.133, 0.149, 0.176), elevNorm);
 
-    // Blend SyntraPXL theme color with warm amber/red horizon glow
     vec3 accentTint = mix(vHillColor, mix(uHorizonWarm, uHorizonRed, uModeMix * 0.55), 0.25);
 
-    // Illuminate text streams & contour lines stronger on ridges
-    float ridgeBoost = 0.45 + 1.15 * elevNorm + 0.55 * fresnel;
-    vec3 textGlow = texSample.rgb * smoothstep(0.12, 0.72, textLuminance) * ridgeBoost * 1.18;
-    vec3 contourGlow = accentTint * (contourLine * (0.48 + 0.75 * elevNorm) + fineLine * 0.45);
-    vec3 rimGlow = mix(uHorizonWarm, uHorizonRed, 0.45) * fresnel * (0.35 + 0.55 * elevNorm);
+    float ridgeBoost = 0.40 + 1.05 * elevNorm + 0.50 * fresnel;
+    vec3 gridGlow = texSample.rgb * smoothstep(0.10, 0.70, texLuminance) * ridgeBoost * 0.92;
+    vec3 contourGlow = accentTint * (contourLine * (0.48 + 0.72 * elevNorm) + fineLine * 0.42);
+    vec3 rimGlow = mix(uHorizonWarm, uHorizonRed, 0.45) * fresnel * (0.32 + 0.50 * elevNorm);
 
-    // Subtle horizon glow near far perimeter
     float dist = length(cameraPosition - vWorldPos);
-    float horizonFactor = smoothstep(32.0, 92.0, dist) * (0.25 + 0.75 * elevNorm);
-    vec3 horizonGlow = mix(uHorizonWarm, uHorizonRed, 0.45) * horizonFactor * 0.28;
+    float horizonFactor = smoothstep(38.0, 96.0, dist) * (0.25 + 0.75 * elevNorm);
+    vec3 horizonGlow = mix(uHorizonWarm, uHorizonRed, 0.45) * horizonFactor * 0.24;
 
-    vec3 color = baseDark + textGlow + contourGlow + rimGlow + horizonGlow;
+    vec3 color = baseDark + gridGlow + contourGlow + rimGlow + horizonGlow;
 
-    // Exponential night-sky fog (#12151B)
     float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
     color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
@@ -319,15 +605,15 @@ const PARTICLE_VERTEX_SHADER = `
   void main() {
     vColor = aColor;
     vec3 pos = position;
-    pos.x += sin(uTime * aSpeed * 0.35 + aPhase) * 0.42;
-    pos.y += cos(uTime * aSpeed * 0.55 + aPhase * 1.3) * 0.28;
-    pos.z += cos(uTime * aSpeed * 0.30 + aPhase * 0.7) * 0.42;
+    pos.x += sin(uTime * aSpeed * 0.35 + aPhase) * 0.38;
+    pos.y += cos(uTime * aSpeed * 0.55 + aPhase * 1.3) * 0.24;
+    pos.z += cos(uTime * aSpeed * 0.30 + aPhase * 0.7) * 0.38;
 
-    vTwinkle = 0.42 + 0.58 * (0.5 + 0.5 * sin(uTime * (1.1 + aSpeed) + aPhase));
+    vTwinkle = 0.35 + 0.55 * (0.5 + 0.5 * sin(uTime * (1.1 + aSpeed) + aPhase));
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     vDist = -mvPosition.z;
-    gl_PointSize = clamp((aSize * uPixelRatio * 95.0) / max(1.0, -mvPosition.z), 1.2, 16.0);
+    gl_PointSize = clamp((aSize * uPixelRatio * 88.0) / max(1.0, -mvPosition.z), 1.0, 14.0);
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
@@ -343,10 +629,40 @@ const PARTICLE_FRAGMENT_SHADER = `
   void main() {
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
-    float alpha = smoothstep(0.5, 0.06, d) * vTwinkle * 0.86;
+    float alpha = smoothstep(0.5, 0.08, d) * vTwinkle * 0.52;
     float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     vec3 col = mix(vColor, uFogColor, clamp(fogFactor, 0.0, 0.92));
     gl_FragColor = vec4(col, alpha * (1.0 - clamp(fogFactor, 0.0, 0.9)));
+  }
+`;
+
+const IMPULSE_VERTEX_SHADER = `
+  uniform float uPixelRatio;
+  attribute float aSize;
+  attribute vec3 aColor;
+  attribute float aAlpha;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    vColor = aColor;
+    vAlpha = aAlpha;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = clamp((aSize * uPixelRatio * 135.0) / max(1.0, -mvPosition.z), 2.5, 22.0);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+
+const IMPULSE_FRAGMENT_SHADER = `
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    float d = length(gl_PointCoord - vec2(0.5));
+    if (d > 0.5) discard;
+    float core = smoothstep(0.5, 0.04, d);
+    gl_FragColor = vec4(vColor, core * vAlpha);
   }
 `;
 
@@ -354,7 +670,9 @@ const PARTICLE_FRAGMENT_SHADER = `
 
 function createFallbackSvgScene(container, initialState, callbacks) {
   let state = initialState;
-  let activeHillId = state.hills[0] ? state.hills[0].id : "misalignment";
+  let activeHillId = state.hills[0] ? state.hills[0].id : "rsi";
+  let activeLens = "all";
+  let selectedSlug = null;
   let autopilot = true;
   let paused = false;
 
@@ -363,7 +681,7 @@ function createFallbackSvgScene(container, initialState, callbacks) {
     "position: relative",
     "width: 100%",
     "height: 100%",
-    "background: radial-gradient(circle at 50% 35%, #22262D 0%, #1A1D22 52%, #12151B 100%)",
+    "background: radial-gradient(circle at 50% 45%, #22262D 0%, #1A1D22 52%, #12151B 100%)",
     "overflow: hidden",
     "user-select: none"
   ].join(";");
@@ -376,52 +694,91 @@ function createFallbackSvgScene(container, initialState, callbacks) {
   wrapper.appendChild(svg);
 
   function mapCoord(x, z) {
-    const px = 500 + x * 7.8;
-    const py = 285 + z * 4.8;
-    return { px, py };
+    return { px: 500 + x * 9.5, py: 280 + z * 6.2 };
   }
 
   function renderSvg() {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
-    // Subtle horizon grid lines
-    for (let y = 60; y <= 500; y += 55) {
+    // Subtle wave grid lines
+    for (let y = 56; y <= 504; y += 56) {
       const line = document.createElementNS(svgNS, "line");
       line.setAttribute("x1", "0");
       line.setAttribute("y1", String(y));
       line.setAttribute("x2", "1000");
       line.setAttribute("y2", String(y));
-      line.setAttribute("stroke", "rgba(140,149,166,0.09)");
+      line.setAttribute("stroke", "rgba(140,149,166,0.08)");
       line.setAttribute("stroke-width", "1");
       svg.appendChild(line);
     }
 
-    // Concentric hill contour rings
+    const hillBySlug = new Map();
+    state.hills.forEach((h) => hillBySlug.set(h.slug, h));
+
+    // Neural pathways between hills
+    NEURAL_LINKS.forEach((link) => {
+      const hFrom = hillBySlug.get(link.from);
+      const hTo = hillBySlug.get(link.to);
+      if (!hFrom || !hTo) return;
+      const p1 = mapCoord(hFrom.x, hFrom.z);
+      const p2 = mapCoord(hTo.x, hTo.z);
+      const path = document.createElementNS(svgNS, "path");
+      const mx = (p1.px + p2.px) / 2;
+      const my = (p1.py + p2.py) / 2 - 22;
+      path.setAttribute("d", `M ${p1.px} ${p1.py} Q ${mx} ${my} ${p2.px} ${p2.py}`);
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", link.color);
+      path.setAttribute("stroke-width", link.kind === "rsi" ? "2" : "1.2");
+      path.setAttribute("stroke-opacity", activeLens === "rsi" && link.kind !== "rsi" ? "0.14" : "0.52");
+      svg.appendChild(path);
+    });
+
+    // Concentric hill contour rings & clickable theme hubs
     state.hills.forEach((hill) => {
       const { px, py } = mapCoord(hill.x, hill.z);
-      const isSelected = hill.id === activeHillId;
-      for (let ring = 4; ring >= 1; ring--) {
+      const isRsi = hill.slug === "rsi";
+      const isSelected = hill.id === activeHillId || hill.slug === activeHillId;
+      for (let ring = 3; ring >= 1; ring--) {
         const el = document.createElementNS(svgNS, "ellipse");
         el.setAttribute("cx", String(px));
         el.setAttribute("cy", String(py));
-        el.setAttribute("rx", String(ring * 24 + (hill.targetHeight || 8) * 1.4));
-        el.setAttribute("ry", String(ring * 13 + (hill.targetHeight || 8) * 0.8));
+        el.setAttribute("rx", String(ring * (isRsi ? 28 : 20) + (hill.targetHeight || 8) * 1.2));
+        el.setAttribute("ry", String(ring * (isRsi ? 16 : 11) + (hill.targetHeight || 8) * 0.7));
         el.setAttribute("fill", "none");
         el.setAttribute("stroke", hill.accentHex);
-        el.setAttribute("stroke-opacity", isSelected ? String(0.22 + (5 - ring) * 0.14) : String(0.12 + (5 - ring) * 0.08));
-        el.setAttribute("stroke-width", isSelected && ring === 1 ? "2.2" : "1.2");
+        el.setAttribute("stroke-opacity", isSelected || isRsi ? "0.45" : "0.18");
+        el.setAttribute("stroke-width", isRsi && ring === 1 ? "2.4" : "1.2");
         svg.appendChild(el);
       }
 
+      const g = document.createElementNS(svgNS, "g");
+      g.style.cursor = "pointer";
+      const hub = document.createElementNS(svgNS, "circle");
+      hub.setAttribute("cx", String(px));
+      hub.setAttribute("cy", String(py));
+      hub.setAttribute("r", isRsi ? "9" : "6");
+      hub.setAttribute("fill", hill.accentHex);
+      hub.setAttribute("stroke", "#FFFFFF");
+      hub.setAttribute("stroke-width", isRsi ? "2" : "1.2");
+
       const label = document.createElementNS(svgNS, "text");
       label.setAttribute("x", String(px));
-      label.setAttribute("y", String(py + 34));
+      label.setAttribute("y", String(py + (isRsi ? 24 : 20)));
       label.setAttribute("text-anchor", "middle");
-      label.setAttribute("fill", "#8C95A6");
+      label.setAttribute("fill", isRsi ? "#FBBA00" : "#D0D3D8");
       label.setAttribute("font-family", "IBM Plex Mono, monospace");
-      label.setAttribute("font-size", "11");
-      label.textContent = hill.name.slice(0, 22);
-      svg.appendChild(label);
+      label.setAttribute("font-size", isRsi ? "12" : "10.5");
+      label.setAttribute("font-weight", isRsi ? "700" : "600");
+      label.textContent = isRsi ? "RSI · KERN" : shortThemeTitle(hill.name);
+
+      g.appendChild(hub);
+      g.appendChild(label);
+      g.addEventListener("click", () => {
+        activeHillId = hill.id;
+        if (callbacks.onSelectHill) callbacks.onSelectHill(hill);
+        renderSvg();
+      });
+      svg.appendChild(g);
     });
 
     // Clickable event beacons
@@ -430,30 +787,22 @@ function createFallbackSvgScene(container, initialState, callbacks) {
       const g = document.createElementNS(svgNS, "g");
       g.style.cursor = "pointer";
 
-      const halo = document.createElementNS(svgNS, "circle");
-      halo.setAttribute("cx", String(px));
-      halo.setAttribute("cy", String(py));
-      halo.setAttribute("r", "13");
-      halo.setAttribute("fill", beacon.colorHex);
-      halo.setAttribute("fill-opacity", "0.22");
+      const dot = document.createElementNS(svgNS, "circle");
+      dot.setAttribute("cx", String(px));
+      dot.setAttribute("cy", String(py - 16));
+      dot.setAttribute("r", beacon.slug === selectedSlug ? "8" : "5.5");
+      dot.setAttribute("fill", beacon.colorHex);
+      dot.setAttribute("stroke", beacon.isRecent ? "#FBBA00" : "#FFFFFF");
+      dot.setAttribute("stroke-width", "1.5");
 
       const stem = document.createElementNS(svgNS, "line");
       stem.setAttribute("x1", String(px));
       stem.setAttribute("y1", String(py));
       stem.setAttribute("x2", String(px));
-      stem.setAttribute("y2", String(py - 26));
+      stem.setAttribute("y2", String(py - 16));
       stem.setAttribute("stroke", beacon.colorHex);
-      stem.setAttribute("stroke-width", "2.5");
+      stem.setAttribute("stroke-width", "2");
 
-      const dot = document.createElementNS(svgNS, "circle");
-      dot.setAttribute("cx", String(px));
-      dot.setAttribute("cy", String(py - 26));
-      dot.setAttribute("r", "6.5");
-      dot.setAttribute("fill", beacon.colorHex);
-      dot.setAttribute("stroke", "#FFFFFF");
-      dot.setAttribute("stroke-width", "1.5");
-
-      g.appendChild(halo);
       g.appendChild(stem);
       g.appendChild(dot);
 
@@ -470,6 +819,7 @@ function createFallbackSvgScene(container, initialState, callbacks) {
         if (callbacks.onHoverBeacon) callbacks.onHoverBeacon(null, null);
       });
       g.addEventListener("click", () => {
+        selectedSlug = beacon.slug;
         activeHillId = beacon.hillId;
         if (callbacks.onSelectBeacon) callbacks.onSelectBeacon(beacon);
         renderSvg();
@@ -491,25 +841,39 @@ function createFallbackSvgScene(container, initialState, callbacks) {
       state = normalizeData(state, mode);
       renderSvg();
     },
+    setLens(lens) {
+      activeLens = lens || "all";
+      renderSvg();
+    },
     setAutopilot(enabled) {
       autopilot = !!enabled;
       if (callbacks.onCameraStateChange) {
-        callbacks.onCameraStateChange({ autopilot, activeHillId, headingDeg: 0, altitude: 18 });
+        callbacks.onCameraStateChange({ autopilot, activeHillId, headingDeg: 0, altitude: 18, lens: activeLens });
       }
     },
     flyToHill(hillId) {
       activeHillId = hillId;
       renderSvg();
       if (callbacks.onCameraStateChange) {
-        callbacks.onCameraStateChange({ autopilot, activeHillId, headingDeg: 0, altitude: 16 });
+        callbacks.onCameraStateChange({ autopilot, activeHillId, headingDeg: 0, altitude: 16, lens: activeLens });
       }
     },
     flyToBeacon(slug) {
+      selectedSlug = slug;
       const b = state.beacons.find((item) => item.slug === slug);
-      if (b) {
-        activeHillId = b.hillId;
-        renderSvg();
-      }
+      if (b) activeHillId = b.hillId;
+      renderSvg();
+    },
+    resetView() {
+      selectedSlug = null;
+      activeHillId = "rsi";
+      autopilot = true;
+      renderSvg();
+    },
+    triggerPulse() {},
+    setSelectedSlug(slug) {
+      selectedSlug = slug || null;
+      renderSvg();
     },
     setPaused(nextPaused) {
       paused = !!nextPaused;
@@ -522,15 +886,17 @@ function createFallbackSvgScene(container, initialState, callbacks) {
   };
 }
 
-// ---------- Main Three.js 3D Motorkap Scene ----------
+// ---------- Main Three.js 3D Neural Wave Motorkap Scene ----------
 
 /**
- * Create the interactive Three.js 3D terrain, shader, particle cloud, clickable beacons, and camera flyby scene.
+ * Create the interactive Three.js 3D wave terrain, RSI core, neural pathways, pulsing anchors,
+ * readable projected spatial labels, and orbit/glide camera controller.
  */
 export function createMotorkapScene(canvasOrContainer, options = {}) {
   const variant = options.variant === "teaser" ? "teaser" : "full";
   const callbacks = {
     onSelectBeacon: typeof options.onSelectBeacon === "function" ? options.onSelectBeacon : null,
+    onSelectHill: typeof options.onSelectHill === "function" ? options.onSelectHill : null,
     onHoverBeacon: typeof options.onHoverBeacon === "function" ? options.onHoverBeacon : null,
     onCameraStateChange: typeof options.onCameraStateChange === "function" ? options.onCameraStateChange : null
   };
@@ -578,6 +944,16 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     return createFallbackSvgScene(container, state, callbacks);
   }
 
+  injectSpatialLabelStyles();
+
+  // Ensure spatial layer sits cleanly over canvas
+  if (getComputedStyle(container).position === "static") {
+    container.style.position = "relative";
+  }
+  const spatialLayer = document.createElement("div");
+  spatialLayer.className = "mk-spatial-layer";
+  container.appendChild(spatialLayer);
+
   const width = Math.max(container.clientWidth || 800, 120);
   const height = Math.max(container.clientHeight || 480, 120);
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
@@ -589,11 +965,11 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#12151B");
-  scene.fog = new THREE.FogExp2("#12151B", 0.0112);
+  const fogDensity = 0.0078;
+  scene.fog = new THREE.FogExp2("#12151B", fogDensity);
 
-  const camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 280);
+  const camera = new THREE.PerspectiveCamera(50, width / height, 0.25, 300);
 
-  // Build dynamic contour-text texture
   const contourTexture = createTextContourTexture({
     events: state.beacons,
     drivers: state.drivers,
@@ -604,9 +980,9 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     contourTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
   }
 
-  // ---------- 1. Sculpted 9-Hill Terrain Mesh ----------
+  // ---------- 1. Sculpted 9-Hill Wave Terrain Mesh ----------
   const segments = variant === "teaser" ? 96 : 160;
-  const terrainSize = 130;
+  const terrainSize = 136;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segments, segments);
   terrainGeo.rotateX(-Math.PI / 2);
 
@@ -642,12 +1018,18 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   terrainGeo.setAttribute("aHillColor", new THREE.BufferAttribute(hillColors, 3));
   terrainGeo.setAttribute("aRidge", new THREE.BufferAttribute(ridgeValues, 1));
 
+  function computeRsiIntensity(drivers) {
+    const d = drivers || {};
+    return Math.min(2.0, Math.max(0.25, 0.55 + Math.abs(Number(d.mier || 0)) * 0.4 + Math.abs(Number(d.doom || 0)) * 0.3));
+  }
+
   const terrainMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
+      uRsiIntensity: { value: computeRsiIntensity(state.drivers) },
       uTex: { value: contourTexture },
       uFogColor: { value: new THREE.Color("#12151B") },
-      uFogDensity: { value: 0.0112 },
+      uFogDensity: { value: fogDensity },
       uModeMix: { value: state.mode === "bayes" ? 1 : 0 },
       uHorizonWarm: { value: new THREE.Color("#FBBA00") },
       uHorizonRed: { value: new THREE.Color("#FF3521") }
@@ -659,8 +1041,8 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   scene.add(terrainMesh);
 
-  // ---------- 2. Glowing Data Particle Cloud ----------
-  const particleCount = variant === "teaser" ? 6000 : 18000;
+  // ---------- 2. Subtle Atmospheric Particle Cloud ----------
+  const particleCount = variant === "teaser" ? 2600 : 6500;
   const particleGeo = new THREE.BufferGeometry();
   const pPos = new Float32Array(particleCount * 3);
   const pOffsets = new Float32Array(particleCount);
@@ -677,7 +1059,6 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     new THREE.Color("#FFFFFF")
   ];
 
-  // Deterministic pseudo-random generator for stable visual distribution
   let seed = 133742;
   function rand() {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -688,18 +1069,18 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     const px = (rand() - 0.5) * 124;
     const pz = (rand() - 0.5) * 124;
     const baseTerrainY = evaluateTerrainHeight(px, pz, state.hills);
-    const heightAbove = 0.35 + Math.pow(rand(), 1.7) * 11.5;
+    const heightAbove = 0.4 + Math.pow(rand(), 1.7) * 11.0;
 
     pOffsets[i] = heightAbove;
     pPos[i * 3] = px;
     pPos[i * 3 + 1] = baseTerrainY + heightAbove;
     pPos[i * 3 + 2] = pz;
 
-    pSizes[i] = 0.7 + rand() * 2.1;
+    pSizes[i] = 0.65 + rand() * 1.75;
     pPhases[i] = rand() * Math.PI * 2;
-    pSpeeds[i] = 0.5 + rand() * 1.4;
+    pSpeeds[i] = 0.5 + rand() * 1.3;
 
-    if (rand() < 0.65) {
+    if (rand() < 0.6) {
       getDominantColorAt(px, pz, state.hills, tmpColor);
     } else {
       tmpColor.copy(paletteColors[Math.floor(rand() * paletteColors.length)]);
@@ -720,7 +1101,7 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       uTime: { value: 0 },
       uPixelRatio: { value: pixelRatio },
       uFogColor: { value: new THREE.Color("#12151B") },
-      uFogDensity: { value: 0.0112 }
+      uFogDensity: { value: fogDensity }
     },
     vertexShader: PARTICLE_VERTEX_SHADER,
     fragmentShader: PARTICLE_FRAGMENT_SHADER,
@@ -732,23 +1113,52 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   const particleCloud = new THREE.Points(particleGeo, particleMat);
   scene.add(particleCloud);
 
-  // ---------- 3. Clickable Event Beacons + Hover Reticle ----------
+  // ---------- 3. Shared Groups, Geometries & Interaction State ----------
+  const hubsGroup = new THREE.Group();
+  const neuralGroup = new THREE.Group();
   const beaconsGroup = new THREE.Group();
+  scene.add(hubsGroup);
+  scene.add(neuralGroup);
   scene.add(beaconsGroup);
 
+  const hubEntries = [];
+  const neuralEntries = []; // { curve, line, lineMat, fromSlug, toSlug, kind, baseOpacity, color, baseColor, beaconSlug }
   const beaconEntries = [];
   const hitTargets = [];
 
-  // Shared geometries for beacons (cleanly disposed in destroy)
-  const sharedBeamGeo = new THREE.CylinderGeometry(0.05, 0.14, 5.2, 12, 1, true);
-  sharedBeamGeo.translate(0, 2.6, 0);
-  const sharedOrbGeo = new THREE.SphereGeometry(0.42, 16, 16);
-  const sharedRingGeo = new THREE.RingGeometry(0.65, 0.98, 32);
-  sharedRingGeo.rotateX(-Math.PI / 2);
-  const sharedHitGeo = new THREE.SphereGeometry(1.75, 10, 10);
+  // Shared Hub Geometries
+  const hubStemGeo = new THREE.CylinderGeometry(0.06, 0.16, 4.2, 12, 1, true);
+  hubStemGeo.translate(0, 2.1, 0);
+  const rsiStemGeo = new THREE.CylinderGeometry(0.09, 0.24, 6.2, 16, 1, true);
+  rsiStemGeo.translate(0, 3.1, 0);
+
+  const hubCoreGeo = new THREE.SphereGeometry(0.62, 18, 18);
+  const hubHaloGeo = new THREE.SphereGeometry(1.15, 18, 18);
+  const rsiCoreGeo = new THREE.SphereGeometry(1.02, 22, 22);
+  const rsiHaloGeo = new THREE.SphereGeometry(1.75, 22, 22);
+
+  const hubPulseRingGeo = new THREE.RingGeometry(0.95, 1.32, 36);
+  hubPulseRingGeo.rotateX(-Math.PI / 2);
+  const rsiPulseRingGeo = new THREE.RingGeometry(1.6, 2.15, 42);
+  rsiPulseRingGeo.rotateX(-Math.PI / 2);
+
+  const rsiOrbit1Geo = new THREE.TorusGeometry(2.15, 0.055, 10, 48);
+  const rsiOrbit2Geo = new THREE.TorusGeometry(3.05, 0.045, 10, 56);
+  const hubHitGeo = new THREE.SphereGeometry(2.4, 12, 12);
+
+  // Shared Beacon & Article Satellite Geometries
+  const beaconBeamGeo = new THREE.CylinderGeometry(0.045, 0.12, 4.6, 12, 1, true);
+  beaconBeamGeo.translate(0, 2.3, 0);
+  const beaconOrbGeo = new THREE.SphereGeometry(0.38, 16, 16);
+  const beaconRingGeo = new THREE.RingGeometry(0.6, 0.92, 28);
+  beaconRingGeo.rotateX(-Math.PI / 2);
+  const beaconOuterRingGeo = new THREE.RingGeometry(0.95, 1.24, 28);
+  beaconOuterRingGeo.rotateX(-Math.PI / 2);
+  const beaconHitGeo = new THREE.SphereGeometry(1.85, 10, 10);
+  const satOrbGeo = new THREE.SphereGeometry(0.14, 10, 10);
 
   // Hover reticle mesh
-  const reticleGeo = new THREE.RingGeometry(1.05, 1.32, 32);
+  const reticleGeo = new THREE.RingGeometry(1.1, 1.4, 32);
   reticleGeo.rotateX(-Math.PI / 2);
   const reticleMat = new THREE.MeshBasicMaterial({
     color: "#FFFFFF",
@@ -760,18 +1170,364 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   hoverReticle.visible = false;
   scene.add(hoverReticle);
 
-  function rebuildBeacons() {
+  // Travelling Synaptic Impulses (GPU THREE.Points)
+  const MAX_IMPULSES = 320;
+  const impulseGeo = new THREE.BufferGeometry();
+  const impPos = new Float32Array(MAX_IMPULSES * 3);
+  const impSizes = new Float32Array(MAX_IMPULSES);
+  const impColors = new Float32Array(MAX_IMPULSES * 3);
+  const impAlphas = new Float32Array(MAX_IMPULSES);
+  impulseGeo.setAttribute("position", new THREE.BufferAttribute(impPos, 3));
+  impulseGeo.setAttribute("aSize", new THREE.BufferAttribute(impSizes, 1));
+  impulseGeo.setAttribute("aColor", new THREE.BufferAttribute(impColors, 3));
+  impulseGeo.setAttribute("aAlpha", new THREE.BufferAttribute(impAlphas, 1));
+
+  const impulseMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uPixelRatio: { value: pixelRatio }
+    },
+    vertexShader: IMPULSE_VERTEX_SHADER,
+    fragmentShader: IMPULSE_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const impulsePoints = new THREE.Points(impulseGeo, impulseMat);
+  impulsePoints.frustumCulled = false;
+  scene.add(impulsePoints);
+
+  const impulseSlots = [];
+  const burstImpulses = []; // { curve, t, speed, color, size }
+  const tmpVec = new THREE.Vector3();
+
+  // Spatial label DOM map
+  const labelEntries = []; // { kind, id, el, worldPos, priorityBase, hill, beacon }
+
+  let activeLens = "all";
+  let activeHillId = state.hills.find((h) => h.slug === "rsi")?.id || (state.hills[0] && state.hills[0].id) || "rsi";
+  let selectedSlug = null;
+  let selectedHillSlug = null;
+  let hoveredBeaconSlug = null;
+  let hoveredHillSlug = null;
+
+  function matchesLensBeacon(beacon) {
+    if (activeLens === "all") return true;
+    if (activeLens === "recent") return Boolean(beacon.isRecent);
+    if (activeLens === "rsi") return beacon.themeSlug === "rsi" || beacon.connectsToRsi;
+    const s = beacon.scores || {};
+    if (activeLens === "doom") return Number(s.doom || 0) > 0 || beacon.dominantDriver === "doom";
+    if (activeLens === "zoo") return Number(s.zoo || 0) > 0 || beacon.dominantDriver === "zoo";
+    if (activeLens === "mier") return Number(s.mier || 0) > 0 || beacon.dominantDriver === "mier";
+    if (activeLens === "gov") return Number(s.gov || 0) > 0 || beacon.dominantDriver === "gov";
+    return true;
+  }
+
+  function matchesLensHill(hill) {
+    if (activeLens === "all") return true;
+    if (activeLens === "rsi") {
+      if (hill.slug === "rsi") return true;
+      return NEURAL_LINKS.some((l) => (l.from === "rsi" && l.to === hill.slug) || (l.to === "rsi" && l.from === hill.slug));
+    }
+    if (activeLens === "recent") {
+      return state.beacons.some((b) => b.isRecent && (b.hillId === hill.id || b.themeSlug === hill.slug));
+    }
+    const themeMeta = THEME_BY_ID.get(hill.slug);
+    const prim = themeMeta ? themeMeta.primary_drivers : [hill.dominantDriver];
+    return hill.dominantDriver === activeLens || prim.includes(activeLens);
+  }
+
+  function matchesLensNeural(entry) {
+    if (activeLens === "all") return true;
+    if (activeLens === "rsi") {
+      return entry.fromSlug === "rsi" || entry.toSlug === "rsi";
+    }
+    if (activeLens === "recent") {
+      if (entry.beaconSlug) {
+        const b = state.beacons.find((item) => item.slug === entry.beaconSlug);
+        return Boolean(b && b.isRecent);
+      }
+      return entry.fromSlug === "rsi" || entry.toSlug === "rsi";
+    }
+    if (activeLens === "gov") {
+      return entry.kind === "gov" || entry.fromSlug === "policies" || entry.toSlug === "policies";
+    }
+    const hFrom = state.hills.find((h) => h.slug === entry.fromSlug);
+    const hTo = state.hills.find((h) => h.slug === entry.toSlug);
+    return (hFrom && matchesLensHill(hFrom)) || (hTo && matchesLensHill(hTo));
+  }
+
+  function clearAllDynamicSceneObjects() {
+    for (let i = 0; i < hubEntries.length; i++) {
+      const h = hubEntries[i];
+      h.stemMat.dispose();
+      h.coreMat.dispose();
+      h.haloMat.dispose();
+      h.hitMat.dispose();
+      h.ringMats.forEach((m) => m.dispose());
+      if (h.orbitMats) h.orbitMats.forEach((m) => m.dispose());
+      hubsGroup.remove(h.group);
+    }
+    hubEntries.length = 0;
+
+    for (let i = 0; i < neuralEntries.length; i++) {
+      const n = neuralEntries[i];
+      n.geo.dispose();
+      n.lineMat.dispose();
+      neuralGroup.remove(n.line);
+    }
+    neuralEntries.length = 0;
+
     for (let i = 0; i < beaconEntries.length; i++) {
-      const entry = beaconEntries[i];
-      entry.beamMat.dispose();
-      entry.orbMat.dispose();
-      entry.ringMat.dispose();
-      entry.hitMat.dispose();
-      beaconsGroup.remove(entry.group);
+      const b = beaconEntries[i];
+      b.beamMat.dispose();
+      b.orbMat.dispose();
+      b.ringMat.dispose();
+      b.outerRingMat.dispose();
+      b.hitMat.dispose();
+      b.satellites.forEach((s) => {
+        s.orbMat.dispose();
+        s.lineGeo.dispose();
+        s.lineMat.dispose();
+      });
+      beaconsGroup.remove(b.group);
     }
     beaconEntries.length = 0;
     hitTargets.length = 0;
+    impulseSlots.length = 0;
 
+    spatialLayer.innerHTML = "";
+    labelEntries.length = 0;
+  }
+
+  function createCurveLine(p0, p1, archHeight, colorHex, baseOpacity) {
+    const mid = new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5);
+    const dist = p0.distanceTo(p1);
+    mid.y = Math.max(p0.y, p1.y) + archHeight + dist * 0.08;
+    const curve = new THREE.QuadraticBezierCurve3(p0.clone(), mid, p1.clone());
+    const pts = curve.getPoints(36);
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: baseOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const line = new THREE.Line(geo, lineMat);
+    neuralGroup.add(line);
+    return { curve, geo, line, lineMat };
+  }
+
+  function rebuildWorldObjects() {
+    clearAllDynamicSceneObjects();
+
+    const hubCoreWorldBySlug = new Map();
+    const hubById = new Map();
+
+    // 1. Build 9 Pulsing Theme Anchor Hubs + Hero RSI Core
+    for (let i = 0; i < state.hills.length; i++) {
+      const hill = state.hills[i];
+      const isRsi = hill.slug === "rsi";
+      const groundY = evaluateTerrainHeight(hill.x, hill.z, state.hills);
+      const coreHeight = isRsi ? 6.2 : 4.2;
+
+      const group = new THREE.Group();
+      group.position.set(hill.x, groundY + 0.15, hill.z);
+
+      const stemMat = new THREE.MeshBasicMaterial({
+        color: isRsi ? "#FBBA00" : hill.accentHex,
+        transparent: true,
+        opacity: isRsi ? 0.85 : 0.55,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const stem = new THREE.Mesh(isRsi ? rsiStemGeo : hubStemGeo, stemMat);
+      group.add(stem);
+
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: isRsi ? "#FF6253" : hill.accentHex
+      });
+      const core = new THREE.Mesh(isRsi ? rsiCoreGeo : hubCoreGeo, coreMat);
+      core.position.set(0, coreHeight, 0);
+      group.add(core);
+
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: isRsi ? "#FBBA00" : hill.accentHex,
+        transparent: true,
+        opacity: isRsi ? 0.34 : 0.22,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const halo = new THREE.Mesh(isRsi ? rsiHaloGeo : hubHaloGeo, haloMat);
+      halo.position.set(0, coreHeight, 0);
+      group.add(halo);
+
+      // Triple staggered concentric expanding ground pulse rings
+      const rings = [];
+      const ringMats = [];
+      for (let r = 0; r < 3; r++) {
+        const ringColor = isRsi ? (r % 2 === 0 ? "#FBBA00" : "#FF3521") : hill.accentHex;
+        const rMat = new THREE.MeshBasicMaterial({
+          color: ringColor,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const rMesh = new THREE.Mesh(isRsi ? rsiPulseRingGeo : hubPulseRingGeo, rMat);
+        rMesh.position.set(0, 0.22 + r * 0.04, 0);
+        group.add(rMesh);
+        rings.push(rMesh);
+        ringMats.push(rMat);
+      }
+
+      let orbit1 = null;
+      let orbit2 = null;
+      let orbitMats = null;
+      if (isRsi) {
+        const o1Mat = new THREE.MeshBasicMaterial({
+          color: "#FBBA00",
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const o2Mat = new THREE.MeshBasicMaterial({
+          color: "#FF3521",
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        orbit1 = new THREE.Mesh(rsiOrbit1Geo, o1Mat);
+        orbit1.position.set(0, coreHeight, 0);
+        orbit1.rotation.set(0.72, 0.3, 0);
+        orbit2 = new THREE.Mesh(rsiOrbit2Geo, o2Mat);
+        orbit2.position.set(0, coreHeight, 0);
+        orbit2.rotation.set(-0.65, 0.4, 0.35);
+        group.add(orbit1);
+        group.add(orbit2);
+        orbitMats = [o1Mat, o2Mat];
+      }
+
+      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+      const hitMesh = new THREE.Mesh(hubHitGeo, hitMat);
+      hitMesh.position.set(0, coreHeight, 0);
+      hitMesh.userData = { kind: "hill", hill, hillId: hill.id, hillSlug: hill.slug };
+      group.add(hitMesh);
+
+      hubsGroup.add(group);
+      hitTargets.push(hitMesh);
+
+      const coreWorldPos = new THREE.Vector3(hill.x, groundY + 0.15 + coreHeight, hill.z);
+      hubCoreWorldBySlug.set(hill.slug, coreWorldPos);
+      hubById.set(hill.id, hill);
+      hubById.set(hill.slug, hill);
+
+      const hubEntry = {
+        hill,
+        isRsi,
+        coreHeight,
+        coreWorldPos,
+        group,
+        stem,
+        core,
+        halo,
+        rings,
+        ringMats,
+        orbit1,
+        orbit2,
+        orbitMats,
+        stemMat,
+        coreMat,
+        haloMat,
+        hitMat,
+        hitMesh
+      };
+      hubEntries.push(hubEntry);
+
+      // Spatial HTML Anchor Label for Hub / RSI Core
+      const lbl = document.createElement("button");
+      lbl.type = "button";
+      lbl.className = isRsi ? "mk-node-label is-rsi" : "mk-node-label is-hill";
+      if (isRsi) {
+        lbl.innerHTML = `
+          <div class="mk-lbl-rsi-head">
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              <span class="mk-lbl-dot mk-lbl-pulse" style="background:#FF3521;box-shadow:0 0 8px #FF3521;"></span>
+              <span>RSI · KERN</span>
+            </span>
+            <span>${hill.eventCount || 0} evt · ${hill.articleCount || 0} art.</span>
+          </div>
+          <div class="mk-lbl-rsi-title">Recursieve Zelfverbetering</div>
+          <div class="mk-lbl-rsi-meta">Versneller van het risicoterrein</div>
+        `;
+      } else {
+        lbl.innerHTML = `
+          <span class="mk-lbl-dot mk-lbl-pulse" style="background:${escapeHtml(hill.accentHex)};box-shadow:0 0 7px ${escapeHtml(hill.accentHex)};"></span>
+          <span class="mk-lbl-hill-name">${escapeHtml(shortThemeTitle(hill.name))}</span>
+          <span class="mk-lbl-hill-meta">${hill.eventCount || 0}·${String(hill.dominantDriver || "doom").toUpperCase()}</span>
+        `;
+      }
+      lbl.addEventListener("mouseenter", () => {
+        hoveredHillSlug = hill.slug;
+      });
+      lbl.addEventListener("mouseleave", () => {
+        if (hoveredHillSlug === hill.slug) hoveredHillSlug = null;
+      });
+      lbl.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        selectedSlug = null;
+        selectedHillSlug = hill.slug;
+        activeHillId = hill.id;
+        triggerPulse(hill.slug);
+        flyToHill(hill.id);
+        if (callbacks.onSelectHill) callbacks.onSelectHill(hill);
+      });
+      spatialLayer.appendChild(lbl);
+
+      const labelPos = coreWorldPos.clone();
+      labelPos.y += isRsi ? 2.5 : 1.5;
+      labelEntries.push({
+        kind: "hill",
+        id: hill.slug,
+        el: lbl,
+        worldPos: labelPos,
+        estWidth: isRsi ? 210 : 165,
+        estHeight: isRsi ? 62 : 30,
+        hill
+      });
+    }
+
+    // 2. Build Curated 3D Neural Axons between Hubs
+    for (let i = 0; i < NEURAL_LINKS.length; i++) {
+      const link = NEURAL_LINKS[i];
+      const p0 = hubCoreWorldBySlug.get(link.from);
+      const p1 = hubCoreWorldBySlug.get(link.to);
+      if (!p0 || !p1) continue;
+
+      const isRsiLink = link.kind === "rsi";
+      const baseOpacity = isRsiLink ? 0.56 : 0.34;
+      const arch = isRsiLink ? 6.8 : 5.2;
+      const { curve, geo, line, lineMat } = createCurveLine(p0, p1, arch, link.color, baseOpacity);
+
+      neuralEntries.push({
+        curve,
+        geo,
+        line,
+        lineMat,
+        fromSlug: link.from,
+        toSlug: link.to,
+        kind: link.kind,
+        baseOpacity,
+        baseColor: new THREE.Color(link.color),
+        beaconSlug: null
+      });
+    }
+
+    // 3. Build Event Beacons + Dendrites + RSI Feed-In Filaments + Article Satellites
     for (let i = 0; i < state.beacons.length; i++) {
       const beacon = state.beacons[i];
       const group = new THREE.Group();
@@ -781,131 +1537,340 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       const beamMat = new THREE.MeshBasicMaterial({
         color: beacon.colorHex,
         transparent: true,
-        opacity: 0.72,
+        opacity: beacon.isRecent ? 0.85 : 0.62,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       });
-      const beam = new THREE.Mesh(sharedBeamGeo, beamMat);
+      const beam = new THREE.Mesh(beaconBeamGeo, beamMat);
 
       const orbMat = new THREE.MeshBasicMaterial({
         color: beacon.colorHex
       });
-      const orb = new THREE.Mesh(sharedOrbGeo, orbMat);
-      orb.position.set(0, 5.2, 0);
+      const orb = new THREE.Mesh(beaconOrbGeo, orbMat);
+      orb.position.set(0, 4.6, 0);
 
       const ringMat = new THREE.MeshBasicMaterial({
-        color: beacon.colorHex,
+        color: beacon.isRecent ? "#FBBA00" : beacon.colorHex,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.75,
+        opacity: 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       });
-      const ring = new THREE.Mesh(sharedRingGeo, ringMat);
+      const ring = new THREE.Mesh(beaconRingGeo, ringMat);
       ring.position.set(0, 0.2, 0);
 
+      const outerRingMat = new THREE.MeshBasicMaterial({
+        color: "#FF3521",
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: beacon.isRecent ? 0.58 : 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const outerRing = new THREE.Mesh(beaconOuterRingGeo, outerRingMat);
+      outerRing.position.set(0, 0.24, 0);
+
       const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-      const hitMesh = new THREE.Mesh(sharedHitGeo, hitMat);
-      hitMesh.position.set(0, 3.2, 0);
-      hitMesh.userData = { beacon, entryIndex: i };
+      const hitMesh = new THREE.Mesh(beaconHitGeo, hitMat);
+      hitMesh.position.set(0, 3.0, 0);
+      hitMesh.userData = { kind: "beacon", beacon, entryIndex: i };
 
       group.add(beam);
       group.add(orb);
       group.add(ring);
+      group.add(outerRing);
       group.add(hitMesh);
+
+      // Article Satellite Sparks around Event Orb
+      const satCount = Math.min(4, Math.max(1, beacon.articleCount || 1));
+      const satellites = [];
+      for (let s = 0; s < satCount; s++) {
+        const angle = (s / satCount) * Math.PI * 2 + i * 0.8;
+        const satRadius = 1.45 + (s % 2) * 0.45;
+        const sx = Math.cos(angle) * satRadius;
+        const sy = 4.6 + Math.sin(s * 1.9 + i) * 0.55;
+        const sz = Math.sin(angle) * satRadius;
+
+        const satOrbMat = new THREE.MeshBasicMaterial({
+          color: beacon.isRecent ? "#FBBA00" : "#FFFFFF",
+          transparent: true,
+          opacity: 0.9
+        });
+        const satOrb = new THREE.Mesh(satOrbGeo, satOrbMat);
+        satOrb.position.set(sx, sy, sz);
+        group.add(satOrb);
+
+        const sLineGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 4.6, 0),
+          new THREE.Vector3(sx, sy, sz)
+        ]);
+        const sLineMat = new THREE.LineBasicMaterial({
+          color: beacon.colorHex,
+          transparent: true,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const sLine = new THREE.Line(sLineGeo, sLineMat);
+        group.add(sLine);
+
+        satellites.push({
+          orb: satOrb,
+          orbMat: satOrbMat,
+          line: sLine,
+          lineGeo: sLineGeo,
+          lineMat: sLineMat,
+          baseAngle: angle,
+          radius: satRadius,
+          baseY: sy
+        });
+      }
 
       beaconsGroup.add(group);
       hitTargets.push(hitMesh);
+
+      const beaconOrbWorld = new THREE.Vector3(beacon.worldX, groundY + 0.15 + 4.6, beacon.worldZ);
+
+      // Dendrite connecting beacon -> parent theme hub
+      const parentHubPos = hubCoreWorldBySlug.get(beacon.themeSlug);
+      if (parentHubPos) {
+        const dLine = createCurveLine(beaconOrbWorld, parentHubPos, 2.2, beacon.colorHex, 0.45);
+        neuralEntries.push({
+          curve: dLine.curve,
+          geo: dLine.geo,
+          line: dLine.line,
+          lineMat: dLine.lineMat,
+          fromSlug: beacon.themeSlug,
+          toSlug: beacon.themeSlug,
+          kind: "dendrite",
+          baseOpacity: 0.45,
+          baseColor: new THREE.Color(beacon.colorHex),
+          beaconSlug: beacon.slug
+        });
+      }
+
+      // RSI feed-in filament for events impacting RSI
+      const rsiHubPos = hubCoreWorldBySlug.get("rsi");
+      if (rsiHubPos && beacon.connectsToRsi && beacon.themeSlug !== "rsi") {
+        const rLine = createCurveLine(beaconOrbWorld, rsiHubPos, 5.4, "#FBBA00", 0.36);
+        neuralEntries.push({
+          curve: rLine.curve,
+          geo: rLine.geo,
+          line: rLine.line,
+          lineMat: rLine.lineMat,
+          fromSlug: beacon.themeSlug,
+          toSlug: "rsi",
+          kind: "rsi-feed",
+          baseOpacity: 0.36,
+          baseColor: new THREE.Color("#FBBA00"),
+          beaconSlug: beacon.slug
+        });
+      }
+
       beaconEntries.push({
         beacon,
         group,
         beam,
         orb,
         ring,
+        outerRing,
         hitMesh,
         beamMat,
         orbMat,
         ringMat,
-        hitMat
+        outerRingMat,
+        hitMat,
+        satellites,
+        orbWorldPos: beaconOrbWorld
+      });
+
+      // Spatial HTML Label for Event / Article Beacon
+      const topDriver = getTopDriverChip(beacon.scores);
+      const rawTitle = String(beacon.title_nl || beacon.slug || "Gebeurtenis").replace(/\u2014/g, "-");
+      const shortTitle = rawTitle.length > 44 ? rawTitle.slice(0, 41) + "..." : rawTitle;
+      const lbl = document.createElement("button");
+      lbl.type = "button";
+      lbl.className = "mk-node-label is-beacon" + (beacon.isRecent ? " is-recent" : "");
+      lbl.innerHTML = `
+        <div class="mk-lbl-b-top">
+          ${beacon.isRecent
+            ? `<span class="mk-lbl-new-pill">NIEUW · ${escapeHtml(formatDateBadge(beacon.occurred_at))}</span>`
+            : `<span class="mk-lbl-date-pill">${escapeHtml(formatDateBadge(beacon.occurred_at))}</span>`}
+          <span style="color:${escapeHtml(topDriver.color)};font-weight:700;">${escapeHtml(topDriver.label)}</span>
+        </div>
+        <div class="mk-lbl-b-title">${escapeHtml(shortTitle)}</div>
+        <div class="mk-lbl-b-foot">
+          <span style="color:${escapeHtml(beacon.colorHex)};">${escapeHtml(shortThemeTitle(beacon.themeName))}</span>
+          <span>${beacon.articleCount} art.</span>
+        </div>
+      `;
+      lbl.addEventListener("mouseenter", () => {
+        hoveredBeaconSlug = beacon.slug;
+      });
+      lbl.addEventListener("mouseleave", () => {
+        if (hoveredBeaconSlug === beacon.slug) hoveredBeaconSlug = null;
+      });
+      lbl.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        selectedSlug = beacon.slug;
+        selectedHillSlug = null;
+        activeHillId = beacon.hillId;
+        triggerPulse(beacon.slug);
+        flyToBeacon(beacon.slug);
+        if (callbacks.onSelectBeacon) callbacks.onSelectBeacon(beacon);
+      });
+      spatialLayer.appendChild(lbl);
+
+      const labelPos = beaconOrbWorld.clone();
+      labelPos.y += 1.2;
+      labelEntries.push({
+        kind: "beacon",
+        id: beacon.slug,
+        el: lbl,
+        worldPos: labelPos,
+        estWidth: 218,
+        estHeight: 68,
+        beacon
+      });
+    }
+
+    // 4. Populate Continuous Synaptic Impulse Slots across Neural Curves
+    impulseSlots.length = 0;
+    const ambientBudget = Math.min(220, neuralEntries.length * 3);
+    for (let i = 0; i < ambientBudget && neuralEntries.length > 0; i++) {
+      const nIdx = i % neuralEntries.length;
+      const nEntry = neuralEntries[nIdx];
+      const offset = Math.floor(i / neuralEntries.length) * 0.34;
+      impulseSlots.push({
+        neuralEntry: nEntry,
+        t: (offset + (i * 0.13)) % 1,
+        speed: (nEntry.kind === "rsi" || nEntry.kind === "rsi-feed") ? 0.28 + (i % 3) * 0.06 : 0.18 + (i % 3) * 0.05,
+        size: nEntry.kind === "rsi" ? 1.85 : 1.35
       });
     }
   }
 
-  rebuildBeacons();
+  function triggerPulse(nodeKey) {
+    if (!neuralEntries.length) return;
+    const targets = [];
 
-  // ---------- 4. Camera Controller (CatmullRomCurve3 Autopilot + Free Flight + Glide) ----------
-  const valleyWaypoints = [
-    new THREE.Vector3(-48, 13, -12),
-    new THREE.Vector3(-18, 12, -32),
-    new THREE.Vector3(18, 13, -30),
-    new THREE.Vector3(46, 13, -8),
-    new THREE.Vector3(24, 11, 16),
-    new THREE.Vector3(44, 13, 38),
-    new THREE.Vector3(8, 12, 46),
-    new THREE.Vector3(-22, 12, 18),
-    new THREE.Vector3(-44, 13, 28)
-  ];
-  const flybyCurve = new THREE.CatmullRomCurve3(valleyWaypoints, true, "catmullrom", 0.5);
+    if (nodeKey === "recent") {
+      const recentSlugs = new Set(state.beacons.filter((b) => b.isRecent).map((b) => b.slug));
+      for (let i = 0; i < neuralEntries.length; i++) {
+        const n = neuralEntries[i];
+        if (n.beaconSlug && recentSlugs.has(n.beaconSlug)) targets.push(n);
+      }
+    } else if (nodeKey) {
+      const matchedHill = state.hills.find((h) => String(h.id) === String(nodeKey) || h.slug === String(nodeKey));
+      const slugKey = matchedHill ? matchedHill.slug : String(nodeKey);
+      for (let i = 0; i < neuralEntries.length; i++) {
+        const n = neuralEntries[i];
+        if (n.fromSlug === slugKey || n.toSlug === slugKey || n.beaconSlug === slugKey) {
+          targets.push(n);
+        }
+      }
+    }
+
+    const pool = targets.length > 0 ? targets : neuralEntries;
+    for (let i = 0; i < pool.length; i++) {
+      const n = pool[i];
+      for (let k = 0; k < 2; k++) {
+        if (burstImpulses.length >= 96) burstImpulses.shift();
+        burstImpulses.push({
+          neuralEntry: n,
+          t: k * 0.14,
+          speed: 0.72 + k * 0.18,
+          color: new THREE.Color("#FFFFFF"),
+          size: 2.5
+        });
+      }
+    }
+  }
+
+  rebuildWorldObjects();
+
+  // ---------- 4. Hybrid Orbit + Glide + Free-Move Camera Controller ----------
+  const defaultTarget = new THREE.Vector3(0, 4.5, 0);
+  const defaultRadius = variant === "teaser" ? 48 : 56;
+  const defaultPhi = variant === "teaser" ? 0.52 : 0.56;
+
+  const orbitTarget = defaultTarget.clone();
+  let orbitTheta = 0.58;
+  let orbitPhi = defaultPhi;
+  let orbitRadius = defaultRadius;
 
   let autopilot = options.initialAutopilot !== false;
-  let curveProgress = 0.06;
-  let yaw = 0.3;
-  let pitch = -0.22;
-  let activeHillId = state.hills[0] ? state.hills[0].id : "misalignment";
-  let selectedSlug = null;
+  let glide = null; // { startTarget, endTarget, startPos, endPos, t, duration }
 
-  // Smooth camera glide state (for flyToHill / flyToBeacon)
-  let glide = null; // { startPos, endPos, startLook, endLook, t, duration }
+  function updateCameraFromOrbit() {
+    const clampedPhi = Math.max(0.22, Math.min(1.28, orbitPhi));
+    const clampedRadius = Math.max(14, Math.min(92, orbitRadius));
+    orbitPhi = clampedPhi;
+    orbitRadius = clampedRadius;
 
-  function syncAnglesFromCamera() {
-    const dir = new THREE.Vector3();
-    camera.getWorldDirection(dir);
-    yaw = Math.atan2(-dir.x, -dir.z);
-    pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
+    const horiz = Math.cos(orbitPhi) * orbitRadius;
+    camera.position.set(
+      orbitTarget.x + Math.sin(orbitTheta) * horiz,
+      Math.max(
+        evaluateTerrainHeight(
+          orbitTarget.x + Math.sin(orbitTheta) * horiz,
+          orbitTarget.z + Math.cos(orbitTheta) * horiz,
+          state.hills
+        ) + 2.8,
+        orbitTarget.y + Math.sin(orbitPhi) * orbitRadius
+      ),
+      orbitTarget.z + Math.cos(orbitTheta) * horiz
+    );
+    camera.lookAt(orbitTarget);
   }
 
-  function applyAnglesToCamera() {
-    const euler = new THREE.Euler(pitch, yaw, 0, "YXZ");
-    camera.quaternion.setFromEuler(euler);
+  function syncOrbitFromCamera() {
+    const offset = new THREE.Vector3().subVectors(camera.position, orbitTarget);
+    const dist = Math.max(10, offset.length());
+    orbitRadius = Math.max(14, Math.min(92, dist));
+    orbitPhi = Math.max(0.22, Math.min(1.28, Math.asin(Math.max(-0.98, Math.min(0.98, offset.y / dist)))));
+    orbitTheta = Math.atan2(offset.x, offset.z);
   }
 
-  // Initialize camera at first autopilot sample
-  {
-    const p0 = flybyCurve.getPointAt(curveProgress);
-    const p1 = flybyCurve.getPointAt((curveProgress + 0.05) % 1);
-    camera.position.set(p0.x, Math.max(p0.y, evaluateTerrainHeight(p0.x, p0.z, state.hills) + 5.5), p0.z);
-    camera.lookAt(p1.x, Math.max(4, p1.y - 2.5), p1.z);
-    syncAnglesFromCamera();
-  }
+  updateCameraFromOrbit();
 
-  function startGlideTo(targetX, targetY, targetZ, lookX, lookY, lookZ, duration = 1.1) {
-    const currentLook = new THREE.Vector3();
-    camera.getWorldDirection(currentLook);
-    currentLook.multiplyScalar(18).add(camera.position);
-
+  function startGlideTo(endTargetVec, endPosVec, duration = 1.0) {
     glide = {
+      startTarget: orbitTarget.clone(),
+      endTarget: endTargetVec.clone(),
       startPos: camera.position.clone(),
-      endPos: new THREE.Vector3(targetX, targetY, targetZ),
-      startLook: currentLook,
-      endLook: new THREE.Vector3(lookX, lookY, lookZ),
+      endPos: endPosVec.clone(),
       t: 0,
       duration
     };
   }
 
+  function computeFramedCameraPosition(tx, ty, tz, dist, angle) {
+    const cx = tx + Math.sin(angle) * dist;
+    const cz = tz + Math.cos(angle) * dist;
+    const floor = evaluateTerrainHeight(cx, cz, state.hills) + 3.4;
+    const cy = Math.max(floor, ty + dist * 0.44);
+    return new THREE.Vector3(cx, cy, cz);
+  }
+
   function flyToHill(hillId) {
-    const hill = state.hills.find((h) => h.id === hillId || h.slug === hillId);
+    const hill = state.hills.find((h) => String(h.id) === String(hillId) || h.slug === String(hillId));
     if (!hill) return;
     activeHillId = hill.id;
+    selectedHillSlug = hill.slug;
+    selectedSlug = null;
     autopilot = false;
+
     const peakY = evaluateTerrainHeight(hill.x, hill.z, state.hills);
-    const offsetAngle = Math.atan2(hill.z, hill.x) + 0.45;
-    const dist = 23;
-    const camX = hill.x + Math.cos(offsetAngle) * dist;
-    const camZ = hill.z + Math.sin(offsetAngle) * dist;
-    const camY = Math.max(peakY + 7.5, evaluateTerrainHeight(camX, camZ, state.hills) + 6.5);
-    startGlideTo(camX, camY, camZ, hill.x, peakY + 1.5, hill.z, 1.05);
+    const isRsi = hill.slug === "rsi";
+    const targetVec = new THREE.Vector3(hill.x, peakY + (isRsi ? 4.5 : 3.2), hill.z);
+    const angle = isRsi ? 0.55 : Math.atan2(hill.x, hill.z) + 0.45;
+    const dist = isRsi ? 28 : 24;
+    const endPos = computeFramedCameraPosition(hill.x, targetVec.y, hill.z, dist, angle);
+    startGlideTo(targetVec, endPos, 0.95);
+    triggerPulse(hill.slug);
     emitCameraState();
   }
 
@@ -913,15 +1878,30 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     const entry = beaconEntries.find((e) => e.beacon.slug === slug);
     if (!entry) return;
     selectedSlug = slug;
+    selectedHillSlug = null;
     activeHillId = entry.beacon.hillId;
     autopilot = false;
+
     const bx = entry.beacon.worldX;
     const bz = entry.beacon.worldZ;
     const by = evaluateTerrainHeight(bx, bz, state.hills);
-    const camX = bx + (bx >= 0 ? -13 : 13);
-    const camZ = bz + (bz >= 0 ? -13 : 13);
-    const camY = Math.max(by + 7.0, evaluateTerrainHeight(camX, camZ, state.hills) + 5.5);
-    startGlideTo(camX, camY, camZ, bx, by + 3.2, bz, 0.95);
+    const targetVec = new THREE.Vector3(bx, by + 3.6, bz);
+    const angle = Math.atan2(bx, bz) + 0.35;
+    const endPos = computeFramedCameraPosition(bx, targetVec.y, bz, 19, angle);
+    startGlideTo(targetVec, endPos, 0.9);
+    triggerPulse(slug);
+    emitCameraState();
+  }
+
+  function resetView() {
+    selectedSlug = null;
+    selectedHillSlug = null;
+    const rsiHill = state.hills.find((h) => h.slug === "rsi");
+    if (rsiHill) activeHillId = rsiHill.id;
+    autopilot = true;
+    const endTarget = defaultTarget.clone();
+    const endPos = computeFramedCameraPosition(endTarget.x, endTarget.y, endTarget.z, defaultRadius, 0.58);
+    startGlideTo(endTarget, endPos, 0.95);
     emitCameraState();
   }
 
@@ -943,13 +1923,14 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
 
   function emitCameraState() {
     if (!callbacks.onCameraStateChange) return;
-    const headingDeg = ((Math.round((-yaw * 180) / Math.PI) % 360) + 360) % 360;
+    const headingDeg = ((Math.round((orbitTheta * 180) / Math.PI) % 360) + 360) % 360;
     const terrainFloor = evaluateTerrainHeight(camera.position.x, camera.position.z, state.hills);
     callbacks.onCameraStateChange({
       autopilot,
       activeHillId,
       headingDeg,
-      altitude: Math.max(0, camera.position.y - terrainFloor)
+      altitude: Math.max(0, camera.position.y - terrainFloor),
+      lens: activeLens
     });
   }
 
@@ -959,12 +1940,10 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   const keysDown = new Set();
 
   let dragging = false;
-  let pointerDownX = 0;
-  let pointerDownY = 0;
+  let dragPanning = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
   let movedDistance = 0;
-  let hoveredBeaconSlug = null;
 
   function updateRaycaster(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
@@ -976,21 +1955,20 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     raycaster.setFromCamera(pointerNdc, camera);
     const hits = raycaster.intersectObjects(hitTargets, false);
     if (hits.length > 0) {
-      return {
-        beacon: hits[0].object.userData.beacon,
-        entryIndex: hits[0].object.userData.entryIndex,
-        localX,
-        localY
-      };
+      const u = hits[0].object.userData;
+      return { ...u, localX, localY };
     }
     return null;
   }
 
+  function onContextMenu(ev) {
+    if (variant === "full") ev.preventDefault();
+  }
+
   function onPointerDown(ev) {
     dragging = true;
+    dragPanning = ev.button === 2 || ev.shiftKey;
     movedDistance = 0;
-    pointerDownX = ev.clientX;
-    pointerDownY = ev.clientY;
     lastPointerX = ev.clientX;
     lastPointerY = ev.clientY;
     if (canvas.setPointerCapture) {
@@ -998,44 +1976,67 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     }
   }
 
+  const panForward = new THREE.Vector3();
+  const panRight = new THREE.Vector3();
+
   function onPointerMove(ev) {
     if (dragging) {
       const dx = ev.clientX - lastPointerX;
       const dy = ev.clientY - lastPointerY;
       lastPointerX = ev.clientX;
       lastPointerY = ev.clientY;
-      movedDistance += Math.hypot(ev.clientX - pointerDownX, ev.clientY - pointerDownY);
+      movedDistance += Math.hypot(dx, dy);
 
-      if (movedDistance > 6) {
+      if (movedDistance > 4) {
         if (autopilot) {
           autopilot = false;
           emitCameraState();
         }
         glide = null;
-        yaw -= dx * 0.0042;
-        pitch = Math.max(-1.25, Math.min(0.65, pitch - dy * 0.0042));
-        applyAnglesToCamera();
+        if (dragPanning && variant === "full") {
+          camera.getWorldDirection(panForward);
+          panForward.y = 0;
+          if (panForward.lengthSq() > 0.0001) panForward.normalize();
+          panRight.crossVectors(panForward, new THREE.Vector3(0, 1, 0)).normalize();
+          const panScale = orbitRadius * 0.0018;
+          orbitTarget.addScaledVector(panRight, -dx * panScale);
+          orbitTarget.addScaledVector(panForward, dy * panScale);
+          orbitTarget.x = Math.max(-46, Math.min(46, orbitTarget.x));
+          orbitTarget.z = Math.max(-46, Math.min(46, orbitTarget.z));
+        } else {
+          orbitTheta -= dx * 0.0052;
+          orbitPhi = Math.max(0.22, Math.min(1.28, orbitPhi + dy * 0.0044));
+        }
+        updateCameraFromOrbit();
       }
       return;
     }
 
     const hit = updateRaycaster(ev.clientX, ev.clientY);
-    if (hit) {
+    if (hit && hit.kind === "beacon") {
       const entry = beaconEntries[hit.entryIndex];
       hoverReticle.visible = true;
-      hoverReticle.position.set(
-        entry.group.position.x,
-        entry.group.position.y + 0.25,
-        entry.group.position.z
-      );
+      hoverReticle.position.set(entry.group.position.x, entry.group.position.y + 0.25, entry.group.position.z);
       canvas.style.cursor = "pointer";
       hoveredBeaconSlug = hit.beacon.slug;
+      hoveredHillSlug = null;
       if (callbacks.onHoverBeacon) {
         callbacks.onHoverBeacon(hit.beacon, { x: hit.localX, y: hit.localY });
+      }
+    } else if (hit && hit.kind === "hill") {
+      hoverReticle.visible = true;
+      const gY = evaluateTerrainHeight(hit.hill.x, hit.hill.z, state.hills);
+      hoverReticle.position.set(hit.hill.x, gY + 0.35, hit.hill.z);
+      canvas.style.cursor = "pointer";
+      hoveredHillSlug = hit.hill.slug;
+      if (hoveredBeaconSlug !== null) {
+        hoveredBeaconSlug = null;
+        if (callbacks.onHoverBeacon) callbacks.onHoverBeacon(null, null);
       }
     } else {
       hoverReticle.visible = false;
       canvas.style.cursor = dragging ? "grabbing" : "grab";
+      hoveredHillSlug = null;
       if (hoveredBeaconSlug !== null) {
         hoveredBeaconSlug = null;
         if (callbacks.onHoverBeacon) callbacks.onHoverBeacon(null, null);
@@ -1046,24 +2047,26 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   function onPointerUp(ev) {
     const wasClick = dragging && movedDistance < 6;
     dragging = false;
-    canvas.style.cursor = hoveredBeaconSlug ? "pointer" : "grab";
+    dragPanning = false;
+    canvas.style.cursor = hoveredBeaconSlug || hoveredHillSlug ? "pointer" : "grab";
     if (canvas.releasePointerCapture) {
       try { canvas.releasePointerCapture(ev.pointerId); } catch (_e) {}
     }
     if (wasClick) {
       const hit = updateRaycaster(ev.clientX, ev.clientY);
-      if (hit) {
-        selectedSlug = hit.beacon.slug;
+      if (hit && hit.kind === "beacon") {
         flyToBeacon(hit.beacon.slug);
-        if (callbacks.onSelectBeacon) {
-          callbacks.onSelectBeacon(hit.beacon);
-        }
+        if (callbacks.onSelectBeacon) callbacks.onSelectBeacon(hit.beacon);
+      } else if (hit && hit.kind === "hill") {
+        flyToHill(hit.hill.id);
+        if (callbacks.onSelectHill) callbacks.onSelectHill(hit.hill);
       }
     }
   }
 
   function onPointerLeave() {
     hoverReticle.visible = false;
+    hoveredHillSlug = null;
     if (hoveredBeaconSlug !== null) {
       hoveredBeaconSlug = null;
       if (callbacks.onHoverBeacon) callbacks.onHoverBeacon(null, null);
@@ -1071,18 +2074,15 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   }
 
   function onWheel(ev) {
-    if (variant === "teaser") return; // Let homepage scroll smoothly over teaser
+    if (variant === "teaser") return;
     ev.preventDefault();
     if (autopilot) {
       autopilot = false;
       emitCameraState();
     }
     glide = null;
-    const forward = new THREE.Vector3();
-    camera.getWorldDirection(forward);
-    const step = -Math.sign(ev.deltaY) * Math.min(8, Math.abs(ev.deltaY) * 0.045);
-    camera.position.addScaledVector(forward, step);
-    clampCamera();
+    orbitRadius = Math.max(14, Math.min(92, orbitRadius + Math.sign(ev.deltaY) * Math.min(6, Math.abs(ev.deltaY) * 0.04)));
+    updateCameraFromOrbit();
   }
 
   function onKeyDown(ev) {
@@ -1104,14 +2104,8 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     keysDown.delete(ev.code);
   }
 
-  function clampCamera() {
-    camera.position.x = Math.max(-58, Math.min(58, camera.position.x));
-    camera.position.z = Math.max(-58, Math.min(58, camera.position.z));
-    const floor = evaluateTerrainHeight(camera.position.x, camera.position.z, state.hills) + 2.4;
-    camera.position.y = Math.max(floor, Math.min(48, camera.position.y));
-  }
-
   canvas.style.cursor = "grab";
+  canvas.addEventListener("contextmenu", onContextMenu);
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
@@ -1120,7 +2114,159 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
 
-  // ---------- 6. Resize & Animation Loop ----------
+  // ---------- 6. Spatial Label Projection & Collision Avoidance ----------
+  let viewportWidth = width;
+  let viewportHeight = height;
+  const projVec = new THREE.Vector3();
+
+  function updateSpatialLabels() {
+    if (viewportWidth < 120 || viewportHeight < 120) return;
+
+    const topBound = variant === "teaser" ? 80 : 134;
+    const bottomBound = viewportHeight - (variant === "teaser" ? 72 : 18);
+    const leftBound = 14;
+    const rightBound = viewportWidth - 14;
+    const maxLabels = variant === "teaser" ? 5 : 14;
+
+    // Pre-reserve HUD zones so floating 3D labels never overlap UI controls or text
+    const hudObstacles = [];
+    if (variant === "teaser") {
+      hudObstacles.push(
+        { left: 0, right: 360, top: 0, bottom: 86 },
+        { left: Math.max(0, viewportWidth - 470), right: viewportWidth, top: 0, bottom: 72 },
+        { left: 0, right: Math.min(viewportWidth, 550), top: viewportHeight - 78, bottom: viewportHeight },
+        { left: Math.max(0, viewportWidth - 235), right: viewportWidth, top: viewportHeight - 78, bottom: viewportHeight }
+      );
+    } else {
+      hudObstacles.push(
+        { left: 0, right: viewportWidth, top: 0, bottom: 132 },
+        { left: 0, right: 356, top: viewportHeight - 238, bottom: viewportHeight }
+      );
+      const isDrawerOpen = Boolean(
+        container.parentElement && container.parentElement.querySelector(".mk-drawer.is-open")
+      );
+      if (isDrawerOpen) {
+        hudObstacles.push({
+          left: Math.max(0, viewportWidth - 454),
+          right: viewportWidth,
+          top: 130,
+          bottom: viewportHeight
+        });
+      } else if (viewportWidth > 900) {
+        hudObstacles.push({
+          left: Math.max(0, viewportWidth - 364),
+          right: viewportWidth,
+          top: viewportHeight - 310,
+          bottom: viewportHeight
+        });
+      }
+    }
+
+    const candidates = [];
+    for (let i = 0; i < labelEntries.length; i++) {
+      const item = labelEntries[i];
+      projVec.copy(item.worldPos).project(camera);
+      if (projVec.z < -1 || projVec.z > 1) {
+        item.el.classList.add("is-hidden");
+        continue;
+      }
+
+      const sx = (projVec.x * 0.5 + 0.5) * viewportWidth;
+      const sy = (-projVec.y * 0.5 + 0.5) * viewportHeight;
+      const w = item.estWidth;
+      const h = item.estHeight;
+      const pad = 8;
+
+      const rect = {
+        left: sx - w * 0.5 - pad,
+        right: sx + w * 0.5 + pad,
+        top: sy - h - pad,
+        bottom: sy + pad
+      };
+
+      if (
+        rect.left < leftBound ||
+        rect.right > rightBound ||
+        rect.top < topBound ||
+        rect.bottom > bottomBound
+      ) {
+        item.el.classList.add("is-hidden");
+        continue;
+      }
+
+      const distToCam = camera.position.distanceTo(item.worldPos);
+      if (distToCam > 125) {
+        item.el.classList.add("is-hidden");
+        continue;
+      }
+
+      let isMatch = true;
+      let priority = 100 - distToCam * 0.5;
+      let isActive = false;
+
+      if (item.kind === "hill") {
+        isMatch = matchesLensHill(item.hill);
+        const isRsi = item.hill.slug === "rsi";
+        isActive = item.hill.slug === selectedHillSlug || item.hill.slug === hoveredHillSlug;
+        if (isActive) priority += 900;
+        if (isRsi) priority += 700;
+        else if (item.hill.id === activeHillId) priority += 220;
+        else priority += 120;
+      } else {
+        isMatch = matchesLensBeacon(item.beacon);
+        isActive = item.beacon.slug === selectedSlug || item.beacon.slug === hoveredBeaconSlug;
+        if (isActive) priority += 950;
+        if (item.beacon.isRecent) priority += 360;
+        if (item.beacon.hillId === activeHillId) priority += 240;
+        if (variant === "teaser" && !item.beacon.isRecent && !isActive) {
+          priority -= 400; // Teaser prioritizes RSI, newest articles & hills
+        }
+      }
+
+      if (!isMatch && !isActive) {
+        priority -= 280;
+      }
+
+      item.el.classList.toggle("is-active", isActive);
+      item.el.classList.toggle("is-dimmed", !isMatch && !isActive);
+
+      candidates.push({ item, sx, sy, rect, priority });
+    }
+
+    candidates.sort((a, b) => b.priority - a.priority);
+
+    const placedRects = [...hudObstacles];
+    let visibleCount = 0;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (visibleCount >= maxLabels) {
+        c.item.el.classList.add("is-hidden");
+        continue;
+      }
+
+      const rect = c.rect;
+      let collides = false;
+      for (let j = 0; j < placedRects.length; j++) {
+        const p = placedRects[j];
+        if (!(rect.right < p.left || rect.left > p.right || rect.bottom < p.top || rect.top > p.bottom)) {
+          collides = true;
+          break;
+        }
+      }
+
+      if (collides) {
+        c.item.el.classList.add("is-hidden");
+      } else {
+        placedRects.push(rect);
+        visibleCount++;
+        c.item.el.classList.remove("is-hidden");
+        c.item.el.style.transform = `translate(${Math.round(c.sx)}px, ${Math.round(c.sy)}px) translate(-50%, -100%)`;
+      }
+    }
+  }
+
+  // ---------- 7. Resize & Animation Loop ----------
   let paused = false;
   let destroyed = false;
   let rafId = null;
@@ -1130,14 +2276,15 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
 
   function resize() {
     if (destroyed) return;
-    const w = Math.max(container.clientWidth || 800, 120);
-    const h = Math.max(container.clientHeight || 480, 120);
-    camera.aspect = w / h;
+    viewportWidth = Math.max(container.clientWidth || 800, 120);
+    viewportHeight = Math.max(container.clientHeight || 480, 120);
+    camera.aspect = viewportWidth / viewportHeight;
     camera.updateProjectionMatrix();
     const pr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(pr);
-    renderer.setSize(w, h, false);
+    renderer.setSize(viewportWidth, viewportHeight, false);
     particleMat.uniforms.uPixelRatio.value = pr;
+    impulseMat.uniforms.uPixelRatio.value = pr;
   }
 
   let resizeObserver = null;
@@ -1167,6 +2314,8 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     const targetModeMix = state.mode === "bayes" ? 1 : 0;
     terrainMat.uniforms.uModeMix.value += (targetModeMix - terrainMat.uniforms.uModeMix.value) * Math.min(1, dt * 4.5);
 
+    const t = terrainMat.uniforms.uTime.value;
+
     // Smoothly morph terrain heights when mode or live data updates
     if (terrainNeedsMorph) {
       let maxDelta = 0;
@@ -1184,7 +2333,6 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       posAttr.needsUpdate = true;
       terrainGeo.computeVertexNormals();
 
-      // Keep particles and beacons aligned with terrain
       const pAttr = particleGeo.attributes.position;
       for (let i = 0; i < particleCount; i++) {
         const px = pAttr.getX(i);
@@ -1193,6 +2341,11 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       }
       pAttr.needsUpdate = true;
 
+      for (let i = 0; i < hubEntries.length; i++) {
+        const hEntry = hubEntries[i];
+        const gy = evaluateTerrainHeight(hEntry.hill.x, hEntry.hill.z, state.hills);
+        hEntry.group.position.y = gy + 0.15;
+      }
       for (let i = 0; i < beaconEntries.length; i++) {
         const entry = beaconEntries[i];
         const by = evaluateTerrainHeight(entry.beacon.worldX, entry.beacon.worldZ, state.hills);
@@ -1204,66 +2357,187 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       }
     }
 
-    // Animate beacons & hover reticle
-    const t = terrainMat.uniforms.uTime.value;
+    // Animate 9 Theme Anchor Hubs & Central RSI Core
+    const rsiSpinSpeed = 0.65 + Math.abs(Number(state.drivers?.mier || 0)) * 0.45 + Math.abs(Number(state.drivers?.doom || 0)) * 0.35;
+    for (let i = 0; i < hubEntries.length; i++) {
+      const h = hubEntries[i];
+      const isMatch = matchesLensHill(h.hill);
+      const isHighlighted = h.hill.slug === selectedHillSlug || h.hill.slug === hoveredHillSlug || (h.isRsi && activeLens === "rsi");
+      const dimFactor = isMatch || isHighlighted ? 1.0 : 0.22;
+
+      const coreScale = (isHighlighted ? 1.28 : 1.0) * (1 + 0.08 * Math.sin(t * 2.4 + i));
+      h.core.scale.setScalar(coreScale);
+      h.halo.scale.setScalar((isHighlighted ? 1.38 : 1.0) * (1 + 0.14 * Math.sin(t * 2.4 + i)));
+      h.stemMat.opacity = (h.isRsi ? 0.85 : 0.55) * dimFactor;
+      h.haloMat.opacity = (h.isRsi ? 0.34 : 0.22) * dimFactor;
+
+      // Triple staggered expanding pulse rings
+      for (let r = 0; r < h.rings.length; r++) {
+        const phase = ((t * (h.isRsi ? 0.52 : 0.38)) + r * 0.333 + i * 0.11) % 1;
+        const scale = 0.7 + phase * (h.isRsi ? 2.4 : 2.0);
+        h.rings[r].scale.set(scale, scale, 1);
+        h.ringMats[r].opacity = (1 - phase) * (h.isRsi ? 0.78 : 0.55) * dimFactor;
+      }
+
+      if (h.isRsi && h.orbit1 && h.orbit2) {
+        h.orbit1.rotation.z += dt * rsiSpinSpeed;
+        h.orbit1.rotation.y += dt * rsiSpinSpeed * 0.4;
+        h.orbit2.rotation.z -= dt * rsiSpinSpeed * 0.85;
+        h.orbit2.rotation.x += dt * rsiSpinSpeed * 0.3;
+      }
+    }
+
+    // Animate Neural Axons & Highlight Active Connections
+    const focusSlug = hoveredHillSlug || selectedHillSlug || (hoveredBeaconSlug && state.beacons.find((b) => b.slug === hoveredBeaconSlug)?.themeSlug) || (selectedSlug && state.beacons.find((b) => b.slug === selectedSlug)?.themeSlug);
+    for (let i = 0; i < neuralEntries.length; i++) {
+      const n = neuralEntries[i];
+      const isLensMatch = matchesLensNeural(n);
+      const touchesHoverBeacon =
+        (hoveredBeaconSlug && n.beaconSlug === hoveredBeaconSlug) ||
+        (selectedSlug && n.beaconSlug === selectedSlug);
+      const touchesFocusHub = focusSlug && (n.fromSlug === focusSlug || n.toSlug === focusSlug);
+
+      let targetOp = n.baseOpacity * (isLensMatch ? 1.0 : 0.16);
+      if (touchesHoverBeacon || touchesFocusHub) {
+        targetOp = Math.min(0.95, n.baseOpacity * 1.9);
+      }
+      n.lineMat.opacity += (targetOp - n.lineMat.opacity) * Math.min(1, dt * 8);
+    }
+
+    // Animate Event Beacons & Article Satellites
     for (let i = 0; i < beaconEntries.length; i++) {
       const entry = beaconEntries[i];
       const isSelected = entry.beacon.slug === selectedSlug;
       const isHovered = entry.beacon.slug === hoveredBeaconSlug;
-      const pulse = 1 + 0.16 * Math.sin(t * 2.8 + i * 0.9);
+      const isLensMatch = matchesLensBeacon(entry.beacon);
+      const dimFactor = isLensMatch || isSelected || isHovered ? 1.0 : 0.2;
+
+      const pulse = 1 + 0.18 * Math.sin(t * 3.0 + i * 0.85);
       entry.ring.scale.set(pulse * (isSelected ? 1.45 : 1), pulse * (isSelected ? 1.45 : 1), 1);
-      entry.orb.scale.setScalar(isSelected ? 1.55 : (isHovered ? 1.32 : 1.0));
-      entry.beamMat.opacity = isSelected ? 0.95 : (isHovered ? 0.88 : 0.65);
+      entry.ringMat.opacity = (entry.beacon.isRecent ? 0.88 : 0.65) * dimFactor;
+
+      if (entry.beacon.isRecent || isSelected || isHovered) {
+        const p2 = ((t * 0.7 + i * 0.25) % 1);
+        const s2 = 0.85 + p2 * 1.5;
+        entry.outerRing.scale.set(s2, s2, 1);
+        entry.outerRingMat.opacity = (1 - p2) * 0.72 * dimFactor;
+      } else {
+        entry.outerRingMat.opacity = 0;
+      }
+
+      entry.orb.scale.setScalar((isSelected ? 1.5 : (isHovered ? 1.3 : 1.0)) * (isLensMatch ? 1 : 0.75));
+      entry.beamMat.opacity = (isSelected ? 0.95 : (isHovered ? 0.88 : 0.62)) * dimFactor;
+
+      for (let s = 0; s < entry.satellites.length; s++) {
+        const sat = entry.satellites[s];
+        const a = sat.baseAngle + t * (0.55 + s * 0.15);
+        const sx = Math.cos(a) * sat.radius;
+        const sz = Math.sin(a) * sat.radius;
+        sat.orb.position.set(sx, sat.baseY + Math.sin(t * 2 + s) * 0.14, sz);
+        sat.orbMat.opacity = 0.88 * dimFactor;
+        sat.lineMat.opacity = 0.42 * dimFactor;
+        const lineAttr = sat.lineGeo.attributes.position;
+        lineAttr.setXYZ(1, sx, sat.orb.position.y, sz);
+        lineAttr.needsUpdate = true;
+      }
     }
+
     if (hoverReticle.visible) {
       hoverReticle.rotation.z += dt * 1.4;
       hoverReticle.scale.setScalar(1 + 0.09 * Math.sin(t * 4.0));
     }
 
-    // Camera motion: glide > free flight > autopilot
+    // Update Synaptic Impulses along Bezier Curves
+    let writeIdx = 0;
+    for (let i = 0; i < impulseSlots.length && writeIdx < MAX_IMPULSES; i++) {
+      const slot = impulseSlots[i];
+      slot.t = (slot.t + dt * slot.speed) % 1;
+      const isMatch = matchesLensNeural(slot.neuralEntry);
+      slot.neuralEntry.curve.getPoint(slot.t, tmpVec);
+      impPos[writeIdx * 3] = tmpVec.x;
+      impPos[writeIdx * 3 + 1] = tmpVec.y;
+      impPos[writeIdx * 3 + 2] = tmpVec.z;
+      impSizes[writeIdx] = slot.size * (isMatch ? 1.0 : 0.6);
+      impColors[writeIdx * 3] = slot.neuralEntry.baseColor.r;
+      impColors[writeIdx * 3 + 1] = slot.neuralEntry.baseColor.g;
+      impColors[writeIdx * 3 + 2] = slot.neuralEntry.baseColor.b;
+      impAlphas[writeIdx] = isMatch ? 0.92 : 0.14;
+      writeIdx++;
+    }
+
+    for (let i = burstImpulses.length - 1; i >= 0; i--) {
+      const b = burstImpulses[i];
+      b.t += dt * b.speed;
+      if (b.t >= 1) {
+        burstImpulses.splice(i, 1);
+        continue;
+      }
+      if (writeIdx < MAX_IMPULSES) {
+        b.neuralEntry.curve.getPoint(b.t, tmpVec);
+        impPos[writeIdx * 3] = tmpVec.x;
+        impPos[writeIdx * 3 + 1] = tmpVec.y;
+        impPos[writeIdx * 3 + 2] = tmpVec.z;
+        impSizes[writeIdx] = b.size;
+        impColors[writeIdx * 3] = b.color.r;
+        impColors[writeIdx * 3 + 1] = b.color.g;
+        impColors[writeIdx * 3 + 2] = b.color.b;
+        impAlphas[writeIdx] = Math.sin(b.t * Math.PI);
+        writeIdx++;
+      }
+    }
+
+    for (let i = writeIdx; i < MAX_IMPULSES; i++) {
+      impAlphas[i] = 0;
+    }
+    impulseGeo.attributes.position.needsUpdate = true;
+    impulseGeo.attributes.aSize.needsUpdate = true;
+    impulseGeo.attributes.aColor.needsUpdate = true;
+    impulseGeo.attributes.aAlpha.needsUpdate = true;
+
+    // Camera motion: glide > autopilot orbit > free keyboard pan
     if (glide) {
       glide.t += dt / glide.duration;
       const rawT = Math.min(1, glide.t);
       const ease = 1 - Math.pow(1 - rawT, 3);
+      orbitTarget.lerpVectors(glide.startTarget, glide.endTarget, ease);
       camera.position.lerpVectors(glide.startPos, glide.endPos, ease);
-      const look = new THREE.Vector3().lerpVectors(glide.startLook, glide.endLook, ease);
-      camera.lookAt(look);
-      syncAnglesFromCamera();
+      camera.lookAt(orbitTarget);
+      syncOrbitFromCamera();
       if (rawT >= 1) {
         glide = null;
       }
     } else if (autopilot) {
-      curveProgress = (curveProgress + dt * (variant === "teaser" ? 0.016 : 0.013)) % 1;
-      const posPt = flybyCurve.getPointAt(curveProgress);
-      const lookPt = flybyCurve.getPointAt((curveProgress + 0.065) % 1);
-      const safeY = Math.max(posPt.y, evaluateTerrainHeight(posPt.x, posPt.z, state.hills) + 5.8);
-      camera.position.lerp(new THREE.Vector3(posPt.x, safeY, posPt.z), Math.min(1, dt * 2.5));
-      camera.lookAt(lookPt.x, Math.max(3.5, lookPt.y - 2.2), lookPt.z);
-      syncAnglesFromCamera();
+      orbitTheta += dt * (variant === "teaser" ? 0.095 : 0.082);
+      orbitPhi = defaultPhi + Math.sin(t * 0.25) * 0.06;
+      updateCameraFromOrbit();
     } else if (keysDown.size > 0) {
-      const speed = 18 * dt;
+      const speed = 22 * dt;
       camera.getWorldDirection(forwardVec);
       forwardVec.y = 0;
       if (forwardVec.lengthSq() > 0.0001) forwardVec.normalize();
       rightVec.crossVectors(forwardVec, new THREE.Vector3(0, 1, 0)).normalize();
 
-      if (keysDown.has("KeyW") || keysDown.has("ArrowUp")) camera.position.addScaledVector(forwardVec, speed);
-      if (keysDown.has("KeyS") || keysDown.has("ArrowDown")) camera.position.addScaledVector(forwardVec, -speed);
-      if (keysDown.has("KeyD") || keysDown.has("ArrowRight")) camera.position.addScaledVector(rightVec, speed);
-      if (keysDown.has("KeyA") || keysDown.has("ArrowLeft")) camera.position.addScaledVector(rightVec, -speed);
-      if (keysDown.has("KeyE")) camera.position.y += speed * 0.7;
-      if (keysDown.has("KeyQ")) camera.position.y -= speed * 0.7;
-      clampCamera();
+      if (keysDown.has("KeyW") || keysDown.has("ArrowUp")) orbitTarget.addScaledVector(forwardVec, speed);
+      if (keysDown.has("KeyS") || keysDown.has("ArrowDown")) orbitTarget.addScaledVector(forwardVec, -speed);
+      if (keysDown.has("KeyD") || keysDown.has("ArrowRight")) orbitTarget.addScaledVector(rightVec, speed);
+      if (keysDown.has("KeyA") || keysDown.has("ArrowLeft")) orbitTarget.addScaledVector(rightVec, -speed);
+      if (keysDown.has("KeyE")) orbitRadius = Math.max(14, orbitRadius - speed * 0.8);
+      if (keysDown.has("KeyQ")) orbitRadius = Math.min(92, orbitRadius + speed * 0.8);
+
+      orbitTarget.x = Math.max(-46, Math.min(46, orbitTarget.x));
+      orbitTarget.z = Math.max(-46, Math.min(46, orbitTarget.z));
+      updateCameraFromOrbit();
     }
 
     hudEmitTimer += dt;
     if (hudEmitTimer > 0.14) {
       hudEmitTimer = 0;
-      activeHillId = findNearestHillId(camera.position.x, camera.position.z);
+      activeHillId = findNearestHillId(orbitTarget.x, orbitTarget.z);
       emitCameraState();
     }
 
     renderer.render(scene, camera);
+    updateSpatialLabels();
   }
 
   rafId = requestAnimationFrame(animate);
@@ -1279,8 +2553,9 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       populateTerrainTargets(false);
       terrainGeo.attributes.aHillColor.needsUpdate = true;
       terrainGeo.attributes.aRidge.needsUpdate = true;
+      terrainMat.uniforms.uRsiIntensity.value = computeRsiIntensity(state.drivers);
       terrainNeedsMorph = true;
-      rebuildBeacons();
+      rebuildWorldObjects();
       updateTextContourTexture(contourTexture, {
         events: state.beacons,
         drivers: state.drivers,
@@ -1299,6 +2574,24 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       populateTerrainTargets(false);
       terrainNeedsMorph = true;
     },
+    setLens(nextLens) {
+      const allowed = ["all", "rsi", "recent", "doom", "zoo", "mier", "gov"];
+      activeLens = allowed.includes(nextLens) ? nextLens : "all";
+      if (activeLens === "rsi") {
+        const rsiHill = state.hills.find((h) => h.slug === "rsi");
+        if (rsiHill) {
+          autopilot = false;
+          const peakY = evaluateTerrainHeight(rsiHill.x, rsiHill.z, state.hills);
+          const targetVec = new THREE.Vector3(rsiHill.x, peakY + 4.5, rsiHill.z);
+          const endPos = computeFramedCameraPosition(rsiHill.x, targetVec.y, rsiHill.z, 34, 0.55);
+          startGlideTo(targetVec, endPos, 0.9);
+          triggerPulse("rsi");
+        }
+      } else if (activeLens === "recent") {
+        triggerPulse("recent");
+      }
+      emitCameraState();
+    },
     setAutopilot(enabled) {
       autopilot = !!enabled;
       glide = null;
@@ -1306,8 +2599,11 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
     },
     flyToHill,
     flyToBeacon,
+    resetView,
+    triggerPulse,
     setSelectedSlug(slug) {
       selectedSlug = slug || null;
+      if (!selectedSlug) selectedHillSlug = null;
     },
     setPaused(nextPaused) {
       const shouldPause = !!nextPaused;
@@ -1330,26 +2626,38 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       window.removeEventListener("resize", resize);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      canvas.removeEventListener("contextmenu", onContextMenu);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointerleave", onPointerLeave);
       canvas.removeEventListener("wheel", onWheel);
 
-      for (let i = 0; i < beaconEntries.length; i++) {
-        const entry = beaconEntries[i];
-        entry.beamMat.dispose();
-        entry.orbMat.dispose();
-        entry.ringMat.dispose();
-        entry.hitMat.dispose();
-      }
-      sharedBeamGeo.dispose();
-      sharedOrbGeo.dispose();
-      sharedRingGeo.dispose();
-      sharedHitGeo.dispose();
+      clearAllDynamicSceneObjects();
+
+      hubStemGeo.dispose();
+      rsiStemGeo.dispose();
+      hubCoreGeo.dispose();
+      hubHaloGeo.dispose();
+      rsiCoreGeo.dispose();
+      rsiHaloGeo.dispose();
+      hubPulseRingGeo.dispose();
+      rsiPulseRingGeo.dispose();
+      rsiOrbit1Geo.dispose();
+      rsiOrbit2Geo.dispose();
+      hubHitGeo.dispose();
+
+      beaconBeamGeo.dispose();
+      beaconOrbGeo.dispose();
+      beaconRingGeo.dispose();
+      beaconOuterRingGeo.dispose();
+      beaconHitGeo.dispose();
+      satOrbGeo.dispose();
       reticleGeo.dispose();
       reticleMat.dispose();
 
+      impulseGeo.dispose();
+      impulseMat.dispose();
       terrainGeo.dispose();
       terrainMat.dispose();
       particleGeo.dispose();
@@ -1357,6 +2665,9 @@ export function createMotorkapScene(canvasOrContainer, options = {}) {
       if (contourTexture) contourTexture.dispose();
 
       renderer.dispose();
+      if (spatialLayer.parentNode) {
+        spatialLayer.parentNode.removeChild(spatialLayer);
+      }
       if (createdCanvas && canvas.parentNode) {
         canvas.parentNode.removeChild(canvas);
       }

@@ -11,7 +11,7 @@ function injectTeaserStyles() {
   style.textContent = `
     .motorkap-teaser-card {
       position: relative;
-      height: 320px;
+      height: 360px;
       border-radius: 36px;
       background: #1A1D22;
       border: 1px solid #22262D;
@@ -30,11 +30,12 @@ function injectTeaserStyles() {
       position: absolute;
       inset: 0;
       pointer-events: none;
+      z-index: 3;
       background: linear-gradient(
         180deg,
-        rgba(18, 21, 27, 0.65) 0%,
-        rgba(18, 21, 27, 0.12) 45%,
-        rgba(18, 21, 27, 0.82) 100%
+        rgba(18, 21, 27, 0.56) 0%,
+        rgba(18, 21, 27, 0.06) 45%,
+        rgba(18, 21, 27, 0.78) 100%
       );
     }
     .motorkap-teaser-top {
@@ -48,7 +49,7 @@ function injectTeaserStyles() {
       gap: 12px;
       flex-wrap: wrap;
       pointer-events: none;
-      z-index: 3;
+      z-index: 4;
     }
     .motorkap-teaser-eyebrow {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
@@ -110,7 +111,7 @@ function injectTeaserStyles() {
       gap: 16px;
       flex-wrap: wrap;
       pointer-events: none;
-      z-index: 3;
+      z-index: 4;
     }
     .motorkap-teaser-sub {
       max-width: 520px;
@@ -155,7 +156,7 @@ function injectTeaserStyles() {
     .motorkap-teaser-tooltip {
       position: absolute;
       pointer-events: none;
-      z-index: 4;
+      z-index: 5;
       background: rgba(18, 21, 27, 0.94);
       border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 12px;
@@ -171,7 +172,7 @@ function injectTeaserStyles() {
     @media (max-width: 640px) {
       .motorkap-teaser-card {
         border-radius: 26px;
-        height: 320px;
+        height: 340px;
       }
       .motorkap-teaser-top,
       .motorkap-teaser-bottom {
@@ -224,7 +225,7 @@ export function mountMotorkapTeaser(containerEl, { onOpenFull, mode = "news", gr
     <div class="motorkap-teaser-top">
       <div>
         <p class="motorkap-teaser-eyebrow">3D Modelinzicht · Piep onder de motorkap</p>
-        <h3 class="motorkap-teaser-title">Interactief 9-Thema Risicoterrein</h3>
+        <h3 class="motorkap-teaser-title">Neuraal RSI- &amp; Artikelterrein</h3>
       </div>
       <div class="motorkap-teaser-hud" data-role="hud">
         <span class="motorkap-teaser-dot ${currentMode === "bayes" ? "is-bayes" : ""}" data-role="mode-dot"></span>
@@ -240,9 +241,9 @@ export function mountMotorkapTeaser(containerEl, { onOpenFull, mode = "news", gr
     <div class="motorkap-teaser-bottom">
       <div>
         <p class="motorkap-teaser-sub">
-          Vlieg langs de 9 themapieken waaruit p(doom), p(zoo), De Mierenhoop en T50 worden berekend.
+          Volg hoe RSI, nieuwe artikels en 9 pulserende ankerpunten elkaar aansturen op het risicoterrein.
         </p>
-        <span class="motorkap-teaser-hint">Sleep om rond te kijken · Klik op een lichtbaken of open het volledige scherm</span>
+        <span class="motorkap-teaser-hint">Sleep om te draaien · Klik op RSI, een ankerpunt of een nieuw artikel</span>
       </div>
       <button type="button" class="motorkap-teaser-btn" data-role="open-full">
         <span>Open 3D Motorkap</span>
@@ -290,9 +291,14 @@ export function mountMotorkapTeaser(containerEl, { onOpenFull, mode = "news", gr
       tooltipEl.style.top = Math.max(70, pos.y) + "px";
       tooltipEl.style.display = "block";
     },
-    onSelectBeacon() {
+    onSelectBeacon(beacon) {
       if (typeof onOpenFull === "function") {
-        onOpenFull();
+        onOpenFull({ focusSlug: beacon && beacon.slug ? beacon.slug : "" });
+      }
+    },
+    onSelectHill(hill) {
+      if (typeof onOpenFull === "function") {
+        onOpenFull({ hillSlug: (hill && (hill.slug || hill.id)) || "" });
       }
     }
   });

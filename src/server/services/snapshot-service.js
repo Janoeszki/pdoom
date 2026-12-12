@@ -15,15 +15,15 @@ const SEED_EVENT_IDS = new Set(SEED_EVENTS.map((ev) => ev.id));
 const SEED_MILESTONE_MAP = new Map(SEED_MILESTONES.map((m) => [m.slug, m]));
 
 const HILL_COORDS = Object.freeze({
-  misalignment: { x: -34, z: -22 },
-  takeover: { x: 18, z: -28 },
-  capabilities: { x: -8, z: -4 },
-  policies: { x: 36, z: 4 },
-  rsi: { x: -30, z: 18 },
-  lab_race: { x: 8, z: 26 },
-  cybersecurity: { x: -12, z: -34 },
-  instrumental: { x: 32, z: -16 },
-  cbrn: { x: 24, z: 32 }
+  rsi: { x: 0, z: 0 },
+  misalignment: { x: -10, z: -32 },
+  cbrn: { x: 20, z: -32 },
+  lab_race: { x: 34, z: -8 },
+  policies: { x: 28, z: 22 },
+  instrumental: { x: 4, z: 34 },
+  takeover: { x: -24, z: 26 },
+  capabilities: { x: -34, z: 2 },
+  cybersecurity: { x: -36, z: -24 }
 });
 
 const DRIVER_COLOR_HEX = Object.freeze({
@@ -508,6 +508,7 @@ export function buildMotorkapPayload(db, { group = "algemeen", mode = "news" } =
       id: t.id,
       slug: t.slug,
       name: t.name,
+      description_nl: t.description_nl,
       accentHex: t.accent_hex,
       x: coords.x,
       z: coords.z,
@@ -526,8 +527,8 @@ export function buildMotorkapPayload(db, { group = "algemeen", mode = "news" } =
     const idxInHill = hillCounters.get(ev.primary_theme_id) || 0;
     hillCounters.set(ev.primary_theme_id, idxInHill + 1);
 
-    const radius = idxInHill === 0 ? 0 : 2.8 + idxInHill * 1.9;
-    const angle = idxInHill * 2.39996;
+    const radius = 5.6 + idxInHill * 2.3;
+    const angle = idxInHill * 2.39996 + (ev.primary_theme_id * 0.7);
     const offsetX = Math.round(Math.cos(angle) * radius * 100) / 100;
     const offsetZ = Math.round(Math.sin(angle) * radius * 100) / 100;
 
@@ -547,6 +548,7 @@ export function buildMotorkapPayload(db, { group = "algemeen", mode = "news" } =
       summary_nl: ev.summary_nl,
       rationale_nl: ev.rationale_nl,
       occurred_at: ev.occurred_at,
+      is_live: ev.is_live === 1,
       themeSlug: ev.theme_slug,
       themeName: ev.theme_name,
       hillId: ev.primary_theme_id,

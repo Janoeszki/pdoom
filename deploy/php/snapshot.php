@@ -485,6 +485,7 @@ function pdoom_build_motorkap_payload(PDO $db, string $group = 'algemeen', strin
             'id' => (int) $t['id'],
             'slug' => $slug,
             'name' => $t['name'],
+            'description_nl' => $t['description_nl'] ?? '',
             'accentHex' => $t['accent_hex'],
             'x' => $coords['x'],
             'z' => $coords['z'],
@@ -503,8 +504,8 @@ function pdoom_build_motorkap_payload(PDO $db, string $group = 'algemeen', strin
         $idxInHill = $hillCounters[$tid] ?? 0;
         $hillCounters[$tid] = $idxInHill + 1;
 
-        $radius = $idxInHill === 0 ? 0.0 : 2.8 + $idxInHill * 1.9;
-        $angle = $idxInHill * 2.39996;
+        $radius = 5.6 + $idxInHill * 2.3;
+        $angle = $idxInHill * 2.39996 + ($tid * 0.7);
         $offsetX = round(cos($angle) * $radius * 100.0) / 100.0;
         $offsetZ = round(sin($angle) * $radius * 100.0) / 100.0;
 
@@ -525,6 +526,7 @@ function pdoom_build_motorkap_payload(PDO $db, string $group = 'algemeen', strin
             'summary_nl' => $ev['summary_nl'],
             'rationale_nl' => $ev['rationale_nl'],
             'occurred_at' => $ev['occurred_at'],
+            'is_live' => ((int) ($ev['is_live'] ?? 0)) === 1,
             'themeSlug' => $ev['theme_slug'],
             'themeName' => $ev['theme_name'],
             'hillId' => $tid,

@@ -1,7 +1,19 @@
 import { THEMES, SOURCE_LABELS } from "../../shared/schema.js";
 import { computeCox, CURRENT_DRIVERS } from "../../shared/risk-engine.js";
 import { withBase } from "../base-path.js";
-import { createMotorkapScene } from "../three/motorkap-scene.js";
+import { createMotorkapScene, NEURAL_LINKS } from "../three/motorkap-scene.js";
+
+const LENS_OPTIONS = [
+  { id: "all", label: "Alles", kind: "neutral" },
+  { id: "rsi", label: "RSI-netwerk", kind: "amber" },
+  { id: "recent", label: "Nieuwe artikels", kind: "red" },
+  { id: "doom", label: "DOOM", kind: "red" },
+  { id: "zoo", label: "ZOO", kind: "amber" },
+  { id: "mier", label: "MIER", kind: "neutral" },
+  { id: "gov", label: "GOV", kind: "green" }
+];
+
+const THEME_BY_ID = new Map(THEMES.map((t) => [t.id, t]));
 
 function injectMotorkapPageStyles() {
   if (typeof document === "undefined") return;
@@ -13,8 +25,8 @@ function injectMotorkapPageStyles() {
     .mk-page {
       position: relative;
       width: 100%;
-      height: 100vh;
-      min-height: 620px;
+      height: calc(100vh - 115px);
+      min-height: 540px;
       background: #12151B;
       color: #FFFFFF;
       overflow: hidden;
@@ -29,20 +41,20 @@ function injectMotorkapPageStyles() {
     }
     .mk-hud-top {
       position: absolute;
-      top: 16px;
+      top: 14px;
       left: 16px;
       right: 16px;
       z-index: 10;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       pointer-events: none;
     }
     .mk-hud-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .mk-hud-group {
@@ -55,32 +67,23 @@ function injectMotorkapPageStyles() {
     .mk-pill-btn {
       appearance: none;
       border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(26, 29, 34, 0.86);
+      background: rgba(26, 29, 34, 0.88);
       backdrop-filter: blur(14px);
       color: #FFFFFF;
       border-radius: 999px;
-      padding: 8px 15px;
+      padding: 7px 14px;
       font-family: "Lato", sans-serif;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
     .mk-pill-btn:hover {
       background: rgba(34, 38, 45, 0.96);
-      border-color: rgba(255, 255, 255, 0.34);
-    }
-    .mk-pill-btn.is-primary {
-      background: #FF3521;
-      border-color: #FF3521;
-      color: #FFFFFF;
-    }
-    .mk-pill-btn.is-primary:hover {
-      background: #FF6253;
-      border-color: #FF6253;
+      border-color: rgba(255, 255, 255, 0.36);
     }
     .mk-segmented {
       display: inline-flex;
@@ -91,6 +94,7 @@ function injectMotorkapPageStyles() {
       padding: 3px;
       gap: 2px;
       pointer-events: auto;
+      flex-wrap: wrap;
     }
     .mk-seg-btn {
       appearance: none;
@@ -98,9 +102,9 @@ function injectMotorkapPageStyles() {
       background: transparent;
       color: #8C95A6;
       border-radius: 999px;
-      padding: 6px 13px;
+      padding: 5px 12px;
       font-family: "Lato", sans-serif;
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       transition: background 0.15s ease, color 0.15s ease;
@@ -120,18 +124,30 @@ function injectMotorkapPageStyles() {
       background: #009B48;
       color: #FFFFFF;
     }
+    .mk-seg-btn.is-active-light {
+      background: #FFFFFF;
+      color: #12151B;
+    }
     .mk-brand-badge {
       background: rgba(26, 29, 34, 0.86);
       backdrop-filter: blur(14px);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 999px;
-      padding: 7px 14px;
+      padding: 6px 13px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 12px;
+      font-size: 11.5px;
       color: #D0D3D8;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
+    }
+    .mk-sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      pointer-events: none;
     }
     .mk-hills-strip {
       display: flex;
@@ -141,6 +157,7 @@ function injectMotorkapPageStyles() {
       padding-bottom: 2px;
       pointer-events: auto;
       scrollbar-width: none;
+      max-width: 100%;
     }
     .mk-hills-strip::-webkit-scrollbar {
       display: none;
@@ -149,19 +166,23 @@ function injectMotorkapPageStyles() {
       appearance: none;
       flex: 0 0 auto;
       border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(26, 29, 34, 0.78);
+      background: rgba(26, 29, 34, 0.8);
       backdrop-filter: blur(12px);
       color: #D0D3D8;
       border-radius: 999px;
-      padding: 5px 11px;
+      padding: 5px 10px;
       font-family: "Lato", sans-serif;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 6px;
       transition: all 0.15s ease;
+    }
+    .mk-hill-pill.is-rsi-pill {
+      border-color: rgba(251, 186, 0, 0.45);
+      color: #FDE68A;
     }
     .mk-hill-pill:hover {
       border-color: rgba(255, 255, 255, 0.35);
@@ -174,42 +195,42 @@ function injectMotorkapPageStyles() {
       box-shadow: 0 0 12px rgba(251, 186, 0, 0.25);
     }
     .mk-hill-dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       flex-shrink: 0;
     }
     .mk-hill-count {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 11px;
+      font-size: 10.5px;
       color: #8C95A6;
     }
 
-    /* Bottom-left Flight Instrument HUD */
+    /* Bottom-left Flight & Driver Telemetry HUD */
     .mk-instrument-hud {
       position: absolute;
       left: 16px;
       bottom: 16px;
       z-index: 10;
-      width: 340px;
+      width: 332px;
       max-width: calc(100vw - 32px);
-      background: rgba(26, 29, 34, 0.88);
+      background: rgba(26, 29, 34, 0.9);
       backdrop-filter: blur(18px);
       border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 24px;
-      padding: 16px 18px;
+      border-radius: 22px;
+      padding: 14px 16px;
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
       pointer-events: auto;
     }
     .mk-inst-top {
       display: flex;
       align-items: center;
-      gap: 14px;
-      margin-bottom: 12px;
+      gap: 13px;
+      margin-bottom: 10px;
     }
     .mk-compass-wrap {
-      width: 66px;
-      height: 66px;
+      width: 60px;
+      height: 60px;
       flex-shrink: 0;
       position: relative;
     }
@@ -221,21 +242,21 @@ function injectMotorkapPageStyles() {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 3px 9px;
+      padding: 2px 8px;
       border-radius: 999px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      margin-bottom: 5px;
+      margin-bottom: 4px;
     }
-    .mk-gov-badge.is-green { background: rgba(0, 155, 72, 0.22); color: #009B48; border: 1px solid rgba(0, 155, 72, 0.45); }
+    .mk-gov-badge.is-green { background: rgba(0, 155, 72, 0.22); color: #6EE7B7; border: 1px solid rgba(0, 155, 72, 0.45); }
     .mk-gov-badge.is-orange { background: rgba(251, 186, 0, 0.2); color: #FBBA00; border: 1px solid rgba(251, 186, 0, 0.45); }
-    .mk-gov-badge.is-red { background: rgba(255, 53, 33, 0.22); color: #FF3521; border: 1px solid rgba(255, 53, 33, 0.45); }
+    .mk-gov-badge.is-red { background: rgba(255, 53, 33, 0.22); color: #FF6253; border: 1px solid rgba(255, 53, 33, 0.45); }
     .mk-t50-line {
       font-family: "Barlow Condensed", "Lato", sans-serif;
-      font-size: 26px;
+      font-size: 24px;
       font-weight: 700;
       line-height: 1.05;
       color: #FFFFFF;
@@ -244,7 +265,7 @@ function injectMotorkapPageStyles() {
     .mk-lambda-line {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-variant-numeric: tabular-nums;
-      font-size: 11.5px;
+      font-size: 11px;
       color: #8C95A6;
       margin-top: 2px;
     }
@@ -255,16 +276,26 @@ function injectMotorkapPageStyles() {
       margin-bottom: 10px;
     }
     .mk-driver-cell {
-      background: rgba(18, 21, 27, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 6px 8px;
+      appearance: none;
+      background: rgba(18, 21, 27, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 11px;
+      padding: 6px 6px;
       text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .mk-driver-cell:hover {
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+    .mk-driver-cell.is-lens-active {
+      border-color: #FBBA00;
+      background: rgba(251, 186, 0, 0.12);
     }
     .mk-driver-lbl {
       display: block;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 10px;
+      font-size: 9.5px;
       color: #8C95A6;
       letter-spacing: 0.06em;
     }
@@ -272,8 +303,8 @@ function injectMotorkapPageStyles() {
       display: block;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-variant-numeric: tabular-nums;
-      font-size: 13px;
-      font-weight: 600;
+      font-size: 12.5px;
+      font-weight: 700;
       color: #FFFFFF;
       margin-top: 1px;
     }
@@ -282,9 +313,9 @@ function injectMotorkapPageStyles() {
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      padding-top: 9px;
+      padding-top: 8px;
       border-top: 1px solid rgba(255, 255, 255, 0.1);
-      font-size: 12px;
+      font-size: 11.5px;
       color: #D0D3D8;
     }
     .mk-inst-hill {
@@ -296,15 +327,111 @@ function injectMotorkapPageStyles() {
     }
     .mk-inst-counts {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 11px;
+      font-size: 10.5px;
       color: #8C95A6;
       flex-shrink: 0;
     }
     .mk-flight-hint {
-      margin-top: 7px;
+      margin-top: 6px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      color: #8C95A6;
+    }
+
+    /* Bottom-right Nieuwste Artikels Live Dock */
+    .mk-recent-dock {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      z-index: 10;
+      width: 340px;
+      max-width: calc(100vw - 32px);
+      background: rgba(26, 29, 34, 0.9);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 22px;
+      padding: 13px 14px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+      pointer-events: auto;
+      transition: opacity 0.2s ease, transform 0.22s ease;
+    }
+    .mk-recent-dock.is-hidden-for-drawer {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(14px);
+    }
+    .mk-dock-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .mk-dock-title {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #FBBA00;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mk-pulse-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 53, 33, 0.55);
+      background: rgba(255, 53, 33, 0.16);
+      color: #FECACA;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .mk-pulse-btn:hover {
+      background: #FF3521;
+      color: #FFFFFF;
+    }
+    .mk-dock-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mk-dock-item {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      background: rgba(18, 21, 27, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 7px 10px;
+      color: #FFFFFF;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .mk-dock-item:hover {
+      border-color: rgba(251, 186, 0, 0.55);
+      background: rgba(34, 38, 45, 0.92);
+    }
+    .mk-dock-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 9.5px;
       color: #8C95A6;
+    }
+    .mk-dock-item-title {
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.28;
+      color: #FFFFFF;
     }
 
     /* Hover Reticle Tooltip */
@@ -312,36 +439,36 @@ function injectMotorkapPageStyles() {
       position: absolute;
       z-index: 15;
       pointer-events: none;
-      background: rgba(18, 21, 27, 0.94);
+      background: rgba(18, 21, 27, 0.95);
       border: 1px solid rgba(255, 255, 255, 0.22);
-      border-radius: 14px;
-      padding: 9px 13px;
-      max-width: 270px;
+      border-radius: 12px;
+      padding: 8px 12px;
+      max-width: 260px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
       transform: translate(-50%, -118%);
       display: none;
     }
 
-    /* Right Slide-in Glass Drawer */
+    /* Right Slide-in Glass Inspector Drawer */
     .mk-drawer {
       position: absolute;
-      top: 108px;
+      top: 136px;
       right: 16px;
       bottom: 16px;
-      width: 420px;
+      width: 430px;
       max-width: calc(100vw - 32px);
       z-index: 20;
-      background: rgba(26, 29, 34, 0.92);
+      background: rgba(26, 29, 34, 0.94);
       backdrop-filter: blur(22px);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 26px;
+      border-radius: 24px;
       box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
       display: flex;
       flex-direction: column;
       transform: translateX(calc(100% + 28px));
       opacity: 0;
       pointer-events: none;
-      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
     }
     .mk-drawer.is-open {
       transform: translateX(0);
@@ -349,7 +476,7 @@ function injectMotorkapPageStyles() {
       pointer-events: auto;
     }
     .mk-drawer-head {
-      padding: 18px 20px 14px;
+      padding: 16px 18px 13px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       display: flex;
       justify-content: space-between;
@@ -360,19 +487,23 @@ function injectMotorkapPageStyles() {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-      margin-bottom: 8px;
+      margin-bottom: 7px;
     }
     .mk-badge {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 3px 9px;
+      padding: 2px 8px;
       border-radius: 999px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 600;
       background: rgba(255, 255, 255, 0.08);
       color: #D0D3D8;
+    }
+    .mk-badge-new {
+      background: #FF3521;
+      color: #FFFFFF;
     }
     .mk-badge-override {
       background: rgba(251, 186, 0, 0.2);
@@ -384,10 +515,10 @@ function injectMotorkapPageStyles() {
       border: 1px solid rgba(255, 255, 255, 0.18);
       background: rgba(18, 21, 27, 0.7);
       color: #FFFFFF;
-      width: 32px;
-      height: 32px;
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
-      font-size: 16px;
+      font-size: 15px;
       line-height: 1;
       cursor: pointer;
       flex-shrink: 0;
@@ -405,15 +536,15 @@ function injectMotorkapPageStyles() {
       color: #FFFFFF;
     }
     .mk-drawer-body {
-      padding: 16px 20px;
+      padding: 15px 18px;
       overflow-y: auto;
       flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 13px;
     }
     .mk-drawer-summary {
-      font-size: 14px;
+      font-size: 13.5px;
       line-height: 1.5;
       color: #D0D3D8;
       margin: 0;
@@ -421,48 +552,129 @@ function injectMotorkapPageStyles() {
     .mk-override-note {
       background: rgba(251, 186, 0, 0.12);
       border: 1px solid rgba(251, 186, 0, 0.35);
-      border-radius: 14px;
-      padding: 10px 12px;
-      font-size: 12.5px;
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 12px;
       color: #FBBA00;
     }
     .mk-score-strip {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
+      gap: 7px;
     }
     .mk-score-chip {
       background: rgba(18, 21, 27, 0.75);
       border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 12px;
-      padding: 7px 6px;
+      border-radius: 11px;
+      padding: 7px 5px;
       text-align: center;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
     }
     .mk-score-chip span {
       display: block;
-      font-size: 10px;
+      font-size: 9.5px;
       color: #8C95A6;
     }
     .mk-score-chip strong {
-      font-size: 14px;
+      font-size: 13.5px;
       color: #FFFFFF;
+    }
+    .mk-section-kicker {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #8C95A6;
+      margin: 0;
+    }
+    .mk-neuron-list,
+    .mk-article-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .mk-neuron-chip {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      background: rgba(18, 21, 27, 0.76);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 8px 11px;
+      color: #FFFFFF;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .mk-neuron-chip:hover {
+      border-color: #FBBA00;
+      background: rgba(34, 38, 45, 0.92);
+    }
+    .mk-neuron-route {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mk-neuron-desc {
+      font-size: 12px;
+      color: #D0D3D8;
+      line-height: 1.35;
+    }
+    .mk-article-card {
+      background: rgba(18, 21, 27, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 13px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mk-article-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      color: #8C95A6;
+    }
+    .mk-article-link {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #FFFFFF;
+      text-decoration: none;
+      line-height: 1.3;
+    }
+    .mk-article-link:hover {
+      color: #FBBA00;
+      text-decoration: underline;
+    }
+    .mk-article-sum {
+      font-size: 12px;
+      color: #BFBFBF;
+      line-height: 1.4;
+      margin: 0;
     }
     .mk-agreement-box {
       background: rgba(18, 21, 27, 0.7);
       border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 14px;
-      padding: 10px 12px;
+      border-radius: 12px;
+      padding: 9px 11px;
     }
     .mk-agreement-head {
       display: flex;
       justify-content: space-between;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 11.5px;
-      margin-bottom: 6px;
+      font-size: 11px;
+      margin-bottom: 5px;
     }
     .mk-agreement-bar {
-      height: 7px;
+      height: 6px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.1);
       overflow: hidden;
@@ -472,46 +684,38 @@ function injectMotorkapPageStyles() {
       border-radius: 999px;
       transition: width 0.25s ease;
     }
-    .mk-runs-title {
-      font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #8C95A6;
-      margin: 0;
-    }
     .mk-run-card {
       background: rgba(18, 21, 27, 0.76);
       border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 16px;
-      padding: 11px 13px;
+      border-radius: 14px;
+      padding: 10px 12px;
     }
     .mk-run-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 11.5px;
+      font-size: 11px;
     }
     .mk-run-scores {
       display: flex;
-      gap: 8px;
+      gap: 7px;
       flex-wrap: wrap;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 11px;
+      font-size: 10.5px;
       color: #FBBA00;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
     }
     .mk-run-rationale {
-      font-size: 12.5px;
+      font-size: 12px;
       line-height: 1.45;
       color: #D0D3D8;
       margin: 0;
     }
     .mk-drawer-foot {
-      padding: 14px 20px 18px;
+      padding: 12px 18px 16px;
       border-top: 1px solid rgba(255, 255, 255, 0.1);
       display: flex;
       gap: 10px;
@@ -524,19 +728,28 @@ function injectMotorkapPageStyles() {
       background: #FF3521;
       color: #FFFFFF;
       font-family: "Lato", sans-serif;
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 900;
-      padding: 12px 18px;
+      padding: 11px 16px;
       cursor: pointer;
       transition: background 0.16s ease;
     }
     .mk-dossier-btn:hover {
       background: #FF6253;
     }
+    @media (max-width: 900px) {
+      .mk-recent-dock {
+        display: none;
+      }
+    }
     @media (max-width: 720px) {
+      .mk-page {
+        height: calc(100vh - 96px);
+        min-height: 500px;
+      }
       .mk-instrument-hud {
         width: calc(100vw - 32px);
-        padding: 12px 14px;
+        padding: 11px 13px;
       }
       .mk-drawer {
         top: 16px;
@@ -563,6 +776,14 @@ function fmtSigned(num, decimals = 2) {
 function fmtIntSigned(num) {
   const n = Number.isFinite(num) ? Math.round(num) : 0;
   return (n > 0 ? "+" : "") + String(n);
+}
+
+function fmtDateShort(iso) {
+  if (!iso) return "Recent";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
+  const months = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+  return `${String(d.getUTCDate()).padStart(2, "0")} ${months[d.getUTCMonth()] || ""}`.trim();
 }
 
 function normalizeBeaconRun(run, idx, fallbackBeacon) {
@@ -601,7 +822,7 @@ function normalizeBeaconRun(run, idx, fallbackBeacon) {
 
 function buildCompassSvg(headingDeg) {
   return `
-    <svg viewBox="0 0 80 80" width="66" height="66" aria-hidden="true">
+    <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
       <circle cx="40" cy="40" r="36" fill="#12151B" stroke="#4E5460" stroke-width="1.5" />
       <circle cx="40" cy="40" r="28" fill="none" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2 4" />
       <text x="40" y="13" text-anchor="middle" fill="#FF3521" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700">N</text>
@@ -618,9 +839,12 @@ function buildCompassSvg(headingDeg) {
 }
 
 /**
- * Render the fullscreen 3D Motorkap HUD experience inside containerEl.
+ * Render the fullscreen 3D Neural Wave Motorkap HUD experience inside containerEl.
  */
-export function renderMotorkapPage(containerEl, { navigate, initialMode = "news", initialGroup = "algemeen" } = {}) {
+export function renderMotorkapPage(
+  containerEl,
+  { navigate, initialMode = "news", initialGroup = "algemeen", initialFocusSlug = "", initialHillSlug = "" } = {}
+) {
   if (!containerEl) {
     throw new Error("renderMotorkapPage requires a container element.");
   }
@@ -629,9 +853,13 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
 
   let currentMode = initialMode === "bayes" ? "bayes" : "news";
   const currentGroup = initialGroup || "algemeen";
+  let pendingFocusSlug = initialFocusSlug || "";
+  let pendingHillSlug = initialHillSlug || "";
   let autopilot = true;
-  let activeHillId = THEMES[0].id;
+  let activeLens = "all";
+  let activeHillId = "rsi";
   let selectedBeacon = null;
+  let selectedHill = null;
   let currentPayload = null;
   let destroyed = false;
   let abortController = null;
@@ -663,7 +891,7 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
           <div class="mk-brand-badge">
             <span style="color:#FBBA00;font-weight:700;">p-doom.be</span>
             <span>·</span>
-            <span>Piep onder de motorkap</span>
+            <span>3D Neuraal Modelinzicht</span>
           </div>
         </div>
 
@@ -674,13 +902,22 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
           </div>
 
           <div class="mk-segmented" role="group" aria-label="Cameramodus">
-            <button type="button" class="mk-seg-btn is-active-green" data-flight="auto">Autopiloot</button>
-            <button type="button" class="mk-seg-btn" data-flight="free">Vrije vlucht</button>
+            <button type="button" class="mk-seg-btn is-active-green" data-flight="auto">Rondvlucht</button>
+            <button type="button" class="mk-seg-btn" data-flight="free">Vrij verkennen</button>
           </div>
+
+          <button type="button" class="mk-pill-btn" data-role="reset-view-btn">Overzicht</button>
         </div>
       </div>
 
-      <div class="mk-hills-strip" data-role="hills-strip"></div>
+      <div class="mk-sub-row">
+        <div class="mk-segmented" role="group" aria-label="Focuslens" data-role="lens-bar">
+          ${LENS_OPTIONS.map((opt) => `
+            <button type="button" class="mk-seg-btn ${opt.id === "all" ? "is-active-light" : ""}" data-lens="${escapeHtml(opt.id)}">${escapeHtml(opt.label)}</button>
+          `).join("")}
+        </div>
+        <div class="mk-hills-strip" data-role="hills-strip"></div>
+      </div>
     </div>
 
     <div class="mk-instrument-hud" data-role="instrument-hud">
@@ -696,19 +933,30 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
       </div>
 
       <div class="mk-drivers-grid" data-role="drivers-grid">
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">GOV</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.gov)}</span></div>
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">ZOO</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.zoo)}</span></div>
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">MIER</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.mier)}</span></div>
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">DOOM</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.doom)}</span></div>
+        <button type="button" class="mk-driver-cell" data-driver-lens="gov"><span class="mk-driver-lbl">GOV</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.gov)}</span></button>
+        <button type="button" class="mk-driver-cell" data-driver-lens="zoo"><span class="mk-driver-lbl">ZOO</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.zoo)}</span></button>
+        <button type="button" class="mk-driver-cell" data-driver-lens="mier"><span class="mk-driver-lbl">MIER</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.mier)}</span></button>
+        <button type="button" class="mk-driver-cell" data-driver-lens="doom"><span class="mk-driver-lbl">DOOM</span><span class="mk-driver-val">${fmtSigned(CURRENT_DRIVERS.doom)}</span></button>
       </div>
 
       <div class="mk-inst-foot">
-        <span class="mk-inst-hill" data-role="active-hill-name">${escapeHtml(THEMES[0].name)}</span>
+        <span class="mk-inst-hill" data-role="active-hill-name">Recursieve Zelfverbetering (RSI)</span>
         <span class="mk-inst-counts" data-role="counts-line">9 gebeurtenissen</span>
       </div>
       <div class="mk-flight-hint" data-role="flight-hint">
-        Autopiloot actief · Sleep of druk WASD/Pijltjes om zelf te vliegen
+        Sleep = draaien · Scroll = zoomen · Klik op ankerpunt of artikel
       </div>
+    </div>
+
+    <div class="mk-recent-dock" data-role="recent-dock">
+      <div class="mk-dock-head">
+        <span class="mk-dock-title">
+          <span style="width:7px;height:7px;border-radius:50%;background:#FF3521;box-shadow:0 0 8px #FF3521;display:inline-block;"></span>
+          <span>NIEUWSTE ARTIKELS</span>
+        </span>
+        <button type="button" class="mk-pulse-btn" data-role="pulse-recent-btn">Impuls naar RSI</button>
+      </div>
+      <div class="mk-dock-list" data-role="recent-dock-list"></div>
     </div>
 
     <div class="mk-hover-tip" data-role="hover-tip"></div>
@@ -717,12 +965,12 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
       <div class="mk-drawer-head">
         <div>
           <div class="mk-drawer-badges" data-role="drawer-badges"></div>
-          <h2 class="mk-drawer-title" data-role="drawer-title">Selecteer een baken</h2>
+          <h2 class="mk-drawer-title" data-role="drawer-title">Selecteer een ankerpunt</h2>
         </div>
         <button type="button" class="mk-drawer-close" data-role="drawer-close" aria-label="Sluit paneel">x</button>
       </div>
       <div class="mk-drawer-body" data-role="drawer-body"></div>
-      <div class="mk-drawer-foot">
+      <div class="mk-drawer-foot" data-role="drawer-foot">
         <button type="button" class="mk-dossier-btn" data-role="dossier-btn">Open volledig dossier -&gt;</button>
       </div>
     </aside>
@@ -739,17 +987,23 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
   const activeHillNameEl = page.querySelector('[data-role="active-hill-name"]');
   const countsLine = page.querySelector('[data-role="counts-line"]');
   const flightHintEl = page.querySelector('[data-role="flight-hint"]');
+  const recentDock = page.querySelector('[data-role="recent-dock"]');
+  const recentDockList = page.querySelector('[data-role="recent-dock-list"]');
+  const pulseRecentBtn = page.querySelector('[data-role="pulse-recent-btn"]');
+  const resetViewBtn = page.querySelector('[data-role="reset-view-btn"]');
   const hoverTip = page.querySelector('[data-role="hover-tip"]');
   const drawer = page.querySelector('[data-role="drawer"]');
   const drawerBadges = page.querySelector('[data-role="drawer-badges"]');
   const drawerTitle = page.querySelector('[data-role="drawer-title"]');
   const drawerBody = page.querySelector('[data-role="drawer-body"]');
+  const drawerFoot = page.querySelector('[data-role="drawer-foot"]');
   const drawerClose = page.querySelector('[data-role="drawer-close"]');
   const dossierBtn = page.querySelector('[data-role="dossier-btn"]');
   const backBtn = page.querySelector('[data-role="back-btn"]');
 
   const modeBtns = Array.from(page.querySelectorAll("[data-mode]"));
   const flightBtns = Array.from(page.querySelectorAll("[data-flight]"));
+  const lensBtns = Array.from(page.querySelectorAll("[data-lens]"));
 
   function updateModeButtons() {
     modeBtns.forEach((btn) => {
@@ -768,26 +1022,95 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
     });
     if (flightHintEl) {
       flightHintEl.textContent = autopilot
-        ? "Autopiloot actief · Sleep of druk WASD/Pijltjes om zelf te vliegen"
-        : "Vrije vlucht · Sleep om te kijken · WASD/Pijltjes · Scroll voor zoom";
+        ? "Rondvlucht actief · Sleep = draaien · Klik op ankerpunt of artikel"
+        : "Vrij verkennen · Sleep = draaien · Scroll = zoomen · WASD = bewegen";
     }
   }
 
+  function updateLensButtons() {
+    lensBtns.forEach((btn) => {
+      const lid = btn.getAttribute("data-lens");
+      btn.classList.remove("is-active", "is-active-amber", "is-active-green", "is-active-light");
+      if (lid === activeLens) {
+        const meta = LENS_OPTIONS.find((o) => o.id === lid);
+        if (meta && meta.kind === "amber") btn.classList.add("is-active-amber");
+        else if (meta && meta.kind === "red") btn.classList.add("is-active");
+        else if (meta && meta.kind === "green") btn.classList.add("is-active-green");
+        else btn.classList.add("is-active-light");
+      }
+    });
+
+    if (driversGrid) {
+      driversGrid.querySelectorAll("[data-driver-lens]").forEach((cell) => {
+        const dl = cell.getAttribute("data-driver-lens");
+        cell.classList.toggle("is-lens-active", dl === activeLens);
+      });
+    }
+  }
+
+  function setLens(nextLens) {
+    activeLens = nextLens || "all";
+    updateLensButtons();
+    sceneCtrl.setLens(activeLens);
+  }
+
   function renderHillsStrip() {
-    const hills = (currentPayload && Array.isArray(currentPayload.hills) && currentPayload.hills.length > 0)
+    const rawHills = (currentPayload && Array.isArray(currentPayload.hills) && currentPayload.hills.length > 0)
       ? currentPayload.hills
       : THEMES.map((t) => ({ id: t.id, slug: t.id, name: t.name, accentHex: t.accent_hex, eventCount: 0 }));
 
+    // Put RSI first so the central core is always immediately accessible
+    const hills = [...rawHills].sort((a, b) => {
+      if (a.slug === "rsi") return -1;
+      if (b.slug === "rsi") return 1;
+      return 0;
+    });
+
     hillsStrip.innerHTML = hills.map((h) => {
-      const safeHex = (h.accentHex || "#8C95A6").toUpperCase() === "#22262D" ? "#8C95A6" : (h.accentHex || "#8C95A6");
-      const isActive = h.id === activeHillId || h.slug === activeHillId;
-      const shortName = h.name.split("&")[0].split("(")[0].trim();
+      const safeHex = h.slug === "rsi"
+        ? "#FBBA00"
+        : ((h.accentHex || "#8C95A6").toUpperCase() === "#22262D" ? "#8C95A6" : (h.accentHex || "#8C95A6"));
+      const isActive = String(h.id) === String(activeHillId) || h.slug === activeHillId;
+      const shortName = h.slug === "rsi" ? "RSI · Kern" : h.name.split("&")[0].split("(")[0].trim();
       const countText = Number.isFinite(h.eventCount) ? h.eventCount : 0;
       return `
-        <button type="button" class="mk-hill-pill ${isActive ? "is-active" : ""}" data-hill-id="${escapeHtml(h.id)}">
+        <button type="button" class="mk-hill-pill ${h.slug === "rsi" ? "is-rsi-pill" : ""} ${isActive ? "is-active" : ""}" data-hill-id="${escapeHtml(h.id)}">
           <span class="mk-hill-dot" style="background:${escapeHtml(safeHex)};"></span>
           <span>${escapeHtml(shortName)}</span>
           <span class="mk-hill-count">${countText}</span>
+        </button>
+      `;
+    }).join("");
+  }
+
+  function renderRecentDock(payload) {
+    if (!recentDockList) return;
+    const beacons = (payload && Array.isArray(payload.beacons)) ? payload.beacons : [];
+    const sorted = [...beacons].sort((a, b) => {
+      const ta = a.occurred_at ? Date.parse(a.occurred_at) : 0;
+      const tb = b.occurred_at ? Date.parse(b.occurred_at) : 0;
+      return tb - ta;
+    });
+    const topItems = sorted.slice(0, 4);
+
+    if (topItems.length === 0) {
+      recentDockList.innerHTML = `<div style="font-size:12px;color:#8C95A6;">Geen recente artikels geladen.</div>`;
+      return;
+    }
+
+    recentDockList.innerHTML = topItems.map((b, idx) => {
+      const artCount = Array.isArray(b.articles) && b.articles.length > 0 ? b.articles.length : 1;
+      const isNew = idx < 3 || b.is_live;
+      return `
+        <button type="button" class="mk-dock-item" data-recent-slug="${escapeHtml(b.slug)}">
+          <div class="mk-dock-item-top">
+            <span style="display:inline-flex;align-items:center;gap:5px;color:${isNew ? "#FBBA00" : "#8C95A6"};font-weight:700;">
+              <span style="width:6px;height:6px;border-radius:50%;background:${escapeHtml(b.colorHex || "#FF3521")};display:inline-block;"></span>
+              <span>${isNew ? "NIEUW" : "RECENT"} · ${escapeHtml(fmtDateShort(b.occurred_at))}</span>
+            </span>
+            <span>${artCount} art.</span>
+          </div>
+          <div class="mk-dock-item-title">${escapeHtml(b.title_nl || b.slug)}</div>
         </button>
       `;
     }).join("");
@@ -814,10 +1137,10 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
     }
     if (driversGrid) {
       driversGrid.innerHTML = `
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">GOV</span><span class="mk-driver-val">${fmtSigned(drivers.gov)}</span></div>
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">ZOO</span><span class="mk-driver-val">${fmtSigned(drivers.zoo)}</span></div>
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">MIER</span><span class="mk-driver-val">${fmtSigned(drivers.mier)}</span></div>
-        <div class="mk-driver-cell"><span class="mk-driver-lbl">DOOM</span><span class="mk-driver-val">${fmtSigned(drivers.doom)}</span></div>
+        <button type="button" class="mk-driver-cell ${activeLens === "gov" ? "is-lens-active" : ""}" data-driver-lens="gov"><span class="mk-driver-lbl">GOV</span><span class="mk-driver-val">${fmtSigned(drivers.gov)}</span></button>
+        <button type="button" class="mk-driver-cell ${activeLens === "zoo" ? "is-lens-active" : ""}" data-driver-lens="zoo"><span class="mk-driver-lbl">ZOO</span><span class="mk-driver-val">${fmtSigned(drivers.zoo)}</span></button>
+        <button type="button" class="mk-driver-cell ${activeLens === "mier" ? "is-lens-active" : ""}" data-driver-lens="mier"><span class="mk-driver-lbl">MIER</span><span class="mk-driver-val">${fmtSigned(drivers.mier)}</span></button>
+        <button type="button" class="mk-driver-cell ${activeLens === "doom" ? "is-lens-active" : ""}" data-driver-lens="doom"><span class="mk-driver-lbl">DOOM</span><span class="mk-driver-val">${fmtSigned(drivers.doom)}</span></button>
       `;
     }
     if (countsLine) {
@@ -827,36 +1150,57 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
       const artCount = payload.stats && Number.isFinite(payload.stats.articlesCount)
         ? payload.stats.articlesCount
         : 0;
-      countsLine.textContent = artCount > 0 ? `${evtCount} gebeurtenissen · ${artCount} art.` : `${evtCount} gebeurtenissen`;
+      countsLine.textContent = artCount > 0 ? `${evtCount} evt · ${artCount} art.` : `${evtCount} gebeurtenissen`;
     }
   }
 
   function updateActiveHillDisplay() {
     const hills = (currentPayload && currentPayload.hills) || THEMES;
-    const found = hills.find((h) => h.id === activeHillId || h.slug === activeHillId);
+    const found = hills.find((h) => String(h.id) === String(activeHillId) || h.slug === activeHillId);
     if (activeHillNameEl && found) {
       activeHillNameEl.textContent = found.name;
     }
     const pills = hillsStrip.querySelectorAll("[data-hill-id]");
     pills.forEach((pill) => {
       const hid = pill.getAttribute("data-hill-id");
-      pill.classList.toggle("is-active", hid === activeHillId);
+      pill.classList.toggle("is-active", String(hid) === String(activeHillId));
+    });
+  }
+
+  function getConnectedLinksForTheme(themeSlug) {
+    const hills = (currentPayload && currentPayload.hills) || THEMES;
+    return NEURAL_LINKS.filter((l) => l.from === themeSlug || l.to === themeSlug).map((l) => {
+      const targetSlug = l.from === themeSlug ? l.to : l.from;
+      const targetHill = hills.find((h) => h.slug === targetSlug) || THEME_BY_ID.get(targetSlug);
+      return {
+        ...l,
+        direction: l.from === themeSlug ? "stuurt aan ->" : "<- gevoed door",
+        targetSlug,
+        targetName: targetHill ? targetHill.name.split("&")[0].split("(")[0].trim() : targetSlug
+      };
     });
   }
 
   function openDrawer(beacon) {
     if (!beacon) return;
     selectedBeacon = beacon;
+    selectedHill = null;
+    activeHillId = beacon.hillId;
+    updateActiveHillDisplay();
+
     const tierLabel = SOURCE_LABELS[beacon.source_tier] || beacon.source_tier || "Bron";
     const weight = Number.isFinite(beacon.max_source_weight) ? beacon.max_source_weight.toFixed(2) : "0.80";
-    const dateLabel = beacon.occurred_at ? String(beacon.occurred_at).slice(0, 10) : "";
+    const dateLabel = beacon.occurred_at ? fmtDateShort(beacon.occurred_at) : "";
     const isOverride = beacon.status === "manual_override";
+    const isRecent = Boolean(beacon.isRecent || beacon.is_live);
     const confidence = Number.isFinite(beacon.confidence) ? beacon.confidence : 1.0;
     const confPct = Math.round(confidence * 100);
     const agreeCount = confidence >= 0.9 ? "3/3" : (confidence >= 0.6 ? "2/3" : "1/3");
     const confColor = confidence >= 0.9 ? "#009B48" : (confidence >= 0.6 ? "#FBBA00" : "#FF3521");
 
     const scores = beacon.scores || { gov: 0, zoo: 0, mier: 0, doom: 0 };
+    const articles = Array.isArray(beacon.articles) ? beacon.articles : [];
+    const connections = getConnectedLinksForTheme(beacon.themeSlug);
 
     const rawRuns = Array.isArray(beacon.runs) && beacon.runs.length > 0
       ? beacon.runs
@@ -868,6 +1212,7 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
     const runs = rawRuns.slice(0, 3).map((r, idx) => normalizeBeaconRun(r, idx, beacon));
 
     drawerBadges.innerHTML = `
+      ${isRecent ? `<span class="mk-badge mk-badge-new">NIEUW</span>` : ""}
       <span class="mk-badge" style="border:1px solid ${escapeHtml(beacon.colorHex || "#FBBA00")};color:${escapeHtml(beacon.colorHex || "#FBBA00")};">
         ${escapeHtml(beacon.themeName || beacon.themeSlug || "Thema")}
       </span>
@@ -894,6 +1239,55 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
         <div class="mk-score-chip"><span>DOOM</span><strong>${fmtIntSigned(scores.doom)}</strong></div>
       </div>
 
+      <div>
+        <p class="mk-section-kicker" style="margin-bottom:7px;">Onderliggende artikels (${articles.length})</p>
+        ${articles.length > 0 ? `
+          <div class="mk-article-list">
+            ${articles.map((art) => {
+              const pub = art.publisher || SOURCE_LABELS[art.source_category] || "Bron";
+              const artDate = art.published_at ? fmtDateShort(art.published_at) : "";
+              const safeUrl = art.canonical_url || art.url || "";
+              return `
+                <div class="mk-article-card">
+                  <div class="mk-article-meta">
+                    <span style="color:#FBBA00;font-weight:700;">${escapeHtml(pub)}</span>
+                    <span>${escapeHtml(artDate)}</span>
+                  </div>
+                  ${safeUrl
+                    ? `<a class="mk-article-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(art.title || "Lees artikel")} &#8599;</a>`
+                    : `<div class="mk-article-link">${escapeHtml(art.title || "Artikel")}</div>`}
+                  ${art.summary ? `<p class="mk-article-sum">${escapeHtml(art.summary)}</p>` : ""}
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : `<div style="font-size:12px;color:#8C95A6;">Geen afzonderlijke bronartikels gekoppeld.</div>`}
+      </div>
+
+      <div>
+        <p class="mk-section-kicker" style="margin-bottom:7px;">Neurale verbindingen</p>
+        <div class="mk-neuron-list">
+          ${beacon.themeSlug !== "rsi" && (beacon.connectsToRsi || Number(scores.mier || 0) >= 1 || Number(scores.doom || 0) >= 2) ? `
+            <button type="button" class="mk-neuron-chip" data-jump-hill="rsi">
+              <div class="mk-neuron-route">
+                <span style="color:#FBBA00;">-> RSI · Centrale Kern</span>
+                <span style="color:#8C95A6;font-size:10px;">Spring over neuron</span>
+              </div>
+              <div class="mk-neuron-desc">Voedt rechtstreeks het signaal op Recursieve Zelfverbetering en versnellingsdruk.</div>
+            </button>
+          ` : ""}
+          ${connections.slice(0, 3).map((c) => `
+            <button type="button" class="mk-neuron-chip" data-jump-hill="${escapeHtml(c.targetSlug)}">
+              <div class="mk-neuron-route">
+                <span style="color:${escapeHtml(c.color)};">${escapeHtml(c.direction)} ${escapeHtml(c.targetName)}</span>
+                <span style="color:#8C95A6;font-size:10px;">Bekijk knooppunt</span>
+              </div>
+              <div class="mk-neuron-desc">${escapeHtml(c.label)}</div>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
       <div class="mk-agreement-box">
         <div class="mk-agreement-head">
           <span>LLM-overeenstemming</span>
@@ -904,7 +1298,7 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
         </div>
       </div>
 
-      <p class="mk-runs-title">3 Onafhankelijke LLM-beoordelingen</p>
+      <p class="mk-section-kicker">3 Onafhankelijke LLM-beoordelingen</p>
       ${runs.map((r) => `
         <div class="mk-run-card">
           <div class="mk-run-top">
@@ -925,15 +1319,96 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
       `).join("")}
     `;
 
+    drawerFoot.style.display = "flex";
+    dossierBtn.textContent = "Open volledig dossier ->";
     drawer.classList.add("is-open");
     drawer.setAttribute("aria-hidden", "false");
+    if (recentDock) recentDock.classList.add("is-hidden-for-drawer");
+  }
+
+  function openHillDrawer(hill) {
+    if (!hill) return;
+    selectedHill = hill;
+    selectedBeacon = null;
+    activeHillId = hill.id;
+    updateActiveHillDisplay();
+
+    const isRsi = hill.slug === "rsi";
+    const themeMeta = THEME_BY_ID.get(hill.slug);
+    const desc = hill.description_nl || (themeMeta && themeMeta.description_nl) || "";
+    const links = getConnectedLinksForTheme(hill.slug);
+    const beacons = (currentPayload && Array.isArray(currentPayload.beacons) ? currentPayload.beacons : [])
+      .filter((b) => String(b.hillId) === String(hill.id) || b.themeSlug === hill.slug);
+
+    drawerBadges.innerHTML = `
+      <span class="mk-badge" style="border:1px solid ${isRsi ? "#FBBA00" : escapeHtml(hill.accentHex || "#FBBA00")};color:${isRsi ? "#FBBA00" : escapeHtml(hill.accentHex || "#FBBA00")};">
+        ${isRsi ? "RSI · CENTRALE KERN" : "THEMA-ANKERPUNT"}
+      </span>
+      <span class="mk-badge">Driver: ${escapeHtml(String(hill.dominantDriver || "doom").toUpperCase())}</span>
+      <span class="mk-badge">${beacons.length} gebeurtenis${beacons.length === 1 ? "" : "sen"}</span>
+    `;
+
+    drawerTitle.textContent = hill.name || (themeMeta && themeMeta.name) || "Thema";
+
+    drawerBody.innerHTML = `
+      <p class="mk-drawer-summary">${escapeHtml(desc)}</p>
+
+      ${isRsi ? `
+        <div class="mk-override-note">
+          <strong>Centrale versneller:</strong> Wanneer AI zelf onderzoek en code verbetert, stijgen de impulsen naar misalignment, lab-race, cybersecurity en machtsovername gelijktijdig.
+        </div>
+      ` : ""}
+
+      <div>
+        <p class="mk-section-kicker" style="margin-bottom:7px;">Verbonden neuronen (${links.length} causale paden)</p>
+        <div class="mk-neuron-list">
+          ${links.map((c) => `
+            <button type="button" class="mk-neuron-chip" data-jump-hill="${escapeHtml(c.targetSlug)}">
+              <div class="mk-neuron-route">
+                <span style="color:${escapeHtml(c.color)};">${escapeHtml(c.direction)} ${escapeHtml(c.targetName)}</span>
+                <span style="color:#8C95A6;font-size:10px;">Vlieg langs synaps</span>
+              </div>
+              <div class="mk-neuron-desc">${escapeHtml(c.label)}</div>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div>
+        <p class="mk-section-kicker" style="margin-bottom:7px;">Verankerde gebeurtenissen &amp; artikels (${beacons.length})</p>
+        ${beacons.length > 0 ? `
+          <div class="mk-neuron-list">
+            ${beacons.map((b) => {
+              const artCount = Array.isArray(b.articles) && b.articles.length > 0 ? b.articles.length : 1;
+              return `
+                <button type="button" class="mk-neuron-chip" data-jump-beacon="${escapeHtml(b.slug)}">
+                  <div class="mk-neuron-route">
+                    <span style="color:${escapeHtml(b.colorHex || "#FBBA00")};">${escapeHtml(fmtDateShort(b.occurred_at))}</span>
+                    <span style="color:#D0D3D8;font-size:10px;">${artCount} art. · Bekijk 3 LLM-runs</span>
+                  </div>
+                  <div class="mk-neuron-desc" style="color:#FFFFFF;font-weight:700;">${escapeHtml(b.title_nl || b.slug)}</div>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        ` : `<div style="font-size:12px;color:#8C95A6;">Nog geen gebeurtenissen verankerd op deze piek.</div>`}
+      </div>
+    `;
+
+    drawerFoot.style.display = "flex";
+    dossierBtn.textContent = isRsi ? "Activeer RSI-netwerk lens" : "Focus op overzicht";
+    drawer.classList.add("is-open");
+    drawer.setAttribute("aria-hidden", "false");
+    if (recentDock) recentDock.classList.add("is-hidden-for-drawer");
   }
 
   function closeDrawer() {
     selectedBeacon = null;
+    selectedHill = null;
     drawer.classList.remove("is-open");
     drawer.setAttribute("aria-hidden", "true");
     sceneCtrl.setSelectedSlug(null);
+    if (recentDock) recentDock.classList.remove("is-hidden-for-drawer");
   }
 
   const sceneCtrl = createMotorkapScene(canvasLayer, {
@@ -946,30 +1421,34 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
         hoverTip.style.display = "none";
         return;
       }
+      const artCount = Array.isArray(beacon.articles) && beacon.articles.length > 0 ? beacon.articles.length : 1;
       hoverTip.innerHTML = `
-        <div style="font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:${escapeHtml(beacon.colorHex || "#FBBA00")};text-transform:uppercase;margin-bottom:2px;">
-          ${escapeHtml(beacon.themeName || beacon.themeSlug)}
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:${escapeHtml(beacon.colorHex || "#FBBA00")};text-transform:uppercase;margin-bottom:2px;">
+          ${escapeHtml(beacon.themeName || beacon.themeSlug)} · ${artCount} art.
         </div>
         <div style="font-size:12.5px;font-weight:700;color:#FFFFFF;line-height:1.3;">
           ${escapeHtml(beacon.title_nl || beacon.slug)}
         </div>
         <div style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:#8C95A6;margin-top:3px;">
-          Klik voor 3 LLM-runs
+          Klik voor artikels &amp; 3 LLM-runs
         </div>
       `;
       hoverTip.style.left = Math.max(140, Math.min(page.clientWidth - 140, pos.x)) + "px";
-      hoverTip.style.top = Math.max(90, pos.y) + "px";
+      hoverTip.style.top = Math.max(100, pos.y) + "px";
       hoverTip.style.display = "block";
     },
     onSelectBeacon(beacon) {
       openDrawer(beacon);
+    },
+    onSelectHill(hill) {
+      openHillDrawer(hill);
     },
     onCameraStateChange(camState) {
       if (typeof camState.autopilot === "boolean" && camState.autopilot !== autopilot) {
         autopilot = camState.autopilot;
         updateFlightButtons();
       }
-      if (camState.activeHillId && camState.activeHillId !== activeHillId) {
+      if (camState.activeHillId && String(camState.activeHillId) !== String(activeHillId)) {
         activeHillId = camState.activeHillId;
         updateActiveHillDisplay();
       }
@@ -997,19 +1476,96 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
       sceneCtrl.setMode(currentMode);
       sceneCtrl.setData(payload);
       renderHillsStrip();
+      renderRecentDock(payload);
       updateInstrumentHud(payload);
       updateActiveHillDisplay();
+
+      // Handle initial deep-links (?focus=<slug> or ?hill=<slug>)
+      if (pendingFocusSlug) {
+        const targetBeacon = (payload.beacons || []).find((b) => b.slug === pendingFocusSlug);
+        pendingFocusSlug = "";
+        if (targetBeacon) {
+          sceneCtrl.flyToBeacon(targetBeacon.slug);
+          openDrawer(targetBeacon);
+        }
+      } else if (pendingHillSlug) {
+        const targetHill = (payload.hills || []).find((h) => h.slug === pendingHillSlug || String(h.id) === String(pendingHillSlug));
+        pendingHillSlug = "";
+        if (targetHill) {
+          sceneCtrl.flyToHill(targetHill.id);
+          openHillDrawer(targetHill);
+        }
+      }
     } catch (_err) {
-      // Remain cleanly operational with default fallback hills
+      // Remain operational with default fallback hills
     }
   }
 
   // Event wiring
   backBtn.addEventListener("click", () => go("/"));
   drawerClose.addEventListener("click", closeDrawer);
+
   dossierBtn.addEventListener("click", () => {
     if (selectedBeacon && selectedBeacon.slug) {
       go("/gebeurtenis/" + encodeURIComponent(selectedBeacon.slug));
+      return;
+    }
+    if (selectedHill && selectedHill.slug === "rsi") {
+      setLens("rsi");
+      closeDrawer();
+      return;
+    }
+    closeDrawer();
+    sceneCtrl.resetView();
+  });
+
+  resetViewBtn.addEventListener("click", () => {
+    closeDrawer();
+    setLens("all");
+    sceneCtrl.resetView();
+    autopilot = true;
+    updateFlightButtons();
+  });
+
+  if (pulseRecentBtn) {
+    pulseRecentBtn.addEventListener("click", () => {
+      setLens("recent");
+      sceneCtrl.triggerPulse("recent");
+    });
+  }
+
+  if (recentDockList) {
+    recentDockList.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest("[data-recent-slug]") : null;
+      if (!btn || !currentPayload) return;
+      const slug = btn.getAttribute("data-recent-slug");
+      const beacon = (currentPayload.beacons || []).find((b) => b.slug === slug);
+      if (beacon) {
+        sceneCtrl.flyToBeacon(beacon.slug);
+        openDrawer(beacon);
+      }
+    });
+  }
+
+  drawerBody.addEventListener("click", (ev) => {
+    const hillBtn = ev.target && ev.target.closest ? ev.target.closest("[data-jump-hill]") : null;
+    if (hillBtn && currentPayload) {
+      const hSlug = hillBtn.getAttribute("data-jump-hill");
+      const hill = (currentPayload.hills || []).find((h) => h.slug === hSlug || String(h.id) === String(hSlug));
+      if (hill) {
+        sceneCtrl.flyToHill(hill.id);
+        openHillDrawer(hill);
+      }
+      return;
+    }
+    const beaconBtn = ev.target && ev.target.closest ? ev.target.closest("[data-jump-beacon]") : null;
+    if (beaconBtn && currentPayload) {
+      const bSlug = beaconBtn.getAttribute("data-jump-beacon");
+      const beacon = (currentPayload.beacons || []).find((b) => b.slug === bSlug);
+      if (beacon) {
+        sceneCtrl.flyToBeacon(beacon.slug);
+        openDrawer(beacon);
+      }
     }
   });
 
@@ -1033,6 +1589,22 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
     });
   });
 
+  lensBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const lid = btn.getAttribute("data-lens") || "all";
+      setLens(lid);
+    });
+  });
+
+  if (driversGrid) {
+    driversGrid.addEventListener("click", (ev) => {
+      const cell = ev.target && ev.target.closest ? ev.target.closest("[data-driver-lens]") : null;
+      if (!cell) return;
+      const dl = cell.getAttribute("data-driver-lens");
+      setLens(activeLens === dl ? "all" : dl);
+    });
+  }
+
   hillsStrip.addEventListener("click", (ev) => {
     const pill = ev.target && ev.target.closest ? ev.target.closest("[data-hill-id]") : null;
     if (!pill) return;
@@ -1043,10 +1615,15 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
     updateFlightButtons();
     updateActiveHillDisplay();
     sceneCtrl.flyToHill(hillId);
+
+    if (currentPayload && Array.isArray(currentPayload.hills)) {
+      const hill = currentPayload.hills.find((h) => String(h.id) === String(hillId) || h.slug === hillId);
+      if (hill) openHillDrawer(hill);
+    }
   });
 
   function onEscKey(ev) {
-    if (ev.key === "Escape" && selectedBeacon) {
+    if (ev.key === "Escape" && (selectedBeacon || selectedHill)) {
       closeDrawer();
     }
   }
@@ -1055,6 +1632,7 @@ export function renderMotorkapPage(containerEl, { navigate, initialMode = "news"
   renderHillsStrip();
   updateModeButtons();
   updateFlightButtons();
+  updateLensButtons();
   loadMotorkapData();
 
   return {
