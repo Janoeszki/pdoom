@@ -75,11 +75,10 @@ function injectTeaserStyles() {
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      background: rgba(26, 29, 34, 0.86);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 999px;
-      padding: 7px 14px;
+      background: #12151B;
+      border: 1px solid #343943;
+      border-radius: 6px;
+      padding: 6px 12px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-variant-numeric: tabular-nums;
       font-size: 12px;
@@ -157,9 +156,9 @@ function injectTeaserStyles() {
       position: absolute;
       pointer-events: none;
       z-index: 5;
-      background: rgba(18, 21, 27, 0.94);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 12px;
+      background: #12151B;
+      border: 1px solid #4E5460;
+      border-radius: 8px;
       padding: 8px 12px;
       max-width: 240px;
       font-size: 12px;
@@ -231,7 +230,7 @@ export function mountMotorkapTeaser(containerEl, { onOpenFull, mode = "news", gr
         <span class="motorkap-teaser-dot ${currentMode === "bayes" ? "is-bayes" : ""}" data-role="mode-dot"></span>
         <span data-role="mode-label">${currentMode === "bayes" ? "+ Stem" : "Nieuwsmodel"}</span>
         <span class="motorkap-teaser-sep">·</span>
-        <span data-role="t50">T50 ${fallbackCox.t50.toFixed(2)}j</span>
+        <span data-role="t50" title="T50: mediaan aantal jaar tot 50% kans op verlies van menselijke regie">T50 ${fallbackCox.t50.toFixed(2)}j</span>
         <span class="motorkap-teaser-sep">·</span>
         <span data-role="lambda">Lambda ${fallbackCox.lambdaTotal.toFixed(4)}/j</span>
         <span class="motorkap-teaser-sep">·</span>

@@ -358,57 +358,54 @@ function injectSpatialLabelStyles() {
       opacity: 0.24;
     }
     .mk-node-label.is-rsi {
-      background: rgba(18, 21, 27, 0.94);
+      background: #12151B;
       border: 1.5px solid #FBBA00;
-      border-radius: 14px;
+      border-radius: 8px;
       padding: 7px 11px;
       min-width: 175px;
       max-width: 230px;
       color: #FFFFFF;
-      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 0 0 18px rgba(251, 186, 0, 0.28);
-      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
     }
     .mk-node-label.is-rsi:hover,
     .mk-node-label.is-rsi.is-active {
       border-color: #FF3521;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 24px rgba(255, 53, 33, 0.45);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72);
     }
     .mk-node-label.is-hill {
-      background: rgba(26, 29, 34, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 999px;
-      padding: 5px 11px;
+      background: #1A1D22;
+      border: 1px solid #343943;
+      border-radius: 6px;
+      padding: 5px 10px;
       color: #FFFFFF;
       display: inline-flex;
       align-items: center;
       gap: 7px;
       white-space: nowrap;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
-      backdrop-filter: blur(10px);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
     }
     .mk-node-label.is-hill:hover,
     .mk-node-label.is-hill.is-active {
       border-color: #FBBA00;
-      background: rgba(34, 38, 45, 0.96);
+      background: #22262D;
     }
     .mk-node-label.is-beacon {
-      background: rgba(18, 21, 27, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 12px;
+      background: #12151B;
+      border: 1px solid #343943;
+      border-radius: 8px;
       padding: 6px 10px;
       width: 214px;
       color: #FFFFFF;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
     }
     .mk-node-label.is-beacon.is-recent {
-      border-color: rgba(251, 186, 0, 0.72);
-      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 0 0 14px rgba(251, 186, 0, 0.22);
+      border-color: #FBBA00;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6);
     }
     .mk-node-label.is-beacon:hover,
     .mk-node-label.is-beacon.is-active {
       border-color: #FFFFFF;
-      background: rgba(26, 29, 34, 0.98);
+      background: #1A1D22;
     }
     .mk-lbl-dot {
       width: 8px;
@@ -471,8 +468,8 @@ function injectSpatialLabelStyles() {
       background: #FF3521;
       color: #FFFFFF;
       font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 999px;
+      padding: 1px 5px;
+      border-radius: 3px;
       letter-spacing: 0.05em;
     }
     .mk-lbl-date-pill {

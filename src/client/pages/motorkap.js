@@ -66,12 +66,11 @@ function injectMotorkapPageStyles() {
     }
     .mk-pill-btn {
       appearance: none;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(26, 29, 34, 0.88);
-      backdrop-filter: blur(14px);
+      border: 1px solid #343943;
+      background: #1A1D22;
       color: #FFFFFF;
-      border-radius: 999px;
-      padding: 7px 14px;
+      border-radius: 6px;
+      padding: 7px 13px;
       font-family: "Lato", sans-serif;
       font-size: 12.5px;
       font-weight: 700;
@@ -82,15 +81,14 @@ function injectMotorkapPageStyles() {
       transition: background 0.15s ease, border-color 0.15s ease;
     }
     .mk-pill-btn:hover {
-      background: rgba(34, 38, 45, 0.96);
-      border-color: rgba(255, 255, 255, 0.36);
+      background: #22262D;
+      border-color: #8C95A6;
     }
     .mk-segmented {
       display: inline-flex;
-      background: rgba(26, 29, 34, 0.88);
-      backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 999px;
+      background: #1A1D22;
+      border: 1px solid #343943;
+      border-radius: 6px;
       padding: 3px;
       gap: 2px;
       pointer-events: auto;
@@ -101,8 +99,8 @@ function injectMotorkapPageStyles() {
       border: 0;
       background: transparent;
       color: #8C95A6;
-      border-radius: 999px;
-      padding: 5px 12px;
+      border-radius: 4px;
+      padding: 5px 11px;
       font-family: "Lato", sans-serif;
       font-size: 12px;
       font-weight: 700;
@@ -129,11 +127,10 @@ function injectMotorkapPageStyles() {
       color: #12151B;
     }
     .mk-brand-badge {
-      background: rgba(26, 29, 34, 0.86);
-      backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 999px;
-      padding: 6px 13px;
+      background: #1A1D22;
+      border: 1px solid #343943;
+      border-radius: 6px;
+      padding: 6px 12px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-size: 11.5px;
       color: #D0D3D8;
@@ -165,11 +162,10 @@ function injectMotorkapPageStyles() {
     .mk-hill-pill {
       appearance: none;
       flex: 0 0 auto;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(26, 29, 34, 0.8);
-      backdrop-filter: blur(12px);
+      border: 1px solid #343943;
+      background: #1A1D22;
       color: #D0D3D8;
-      border-radius: 999px;
+      border-radius: 6px;
       padding: 5px 10px;
       font-family: "Lato", sans-serif;
       font-size: 11.5px;
@@ -181,18 +177,18 @@ function injectMotorkapPageStyles() {
       transition: all 0.15s ease;
     }
     .mk-hill-pill.is-rsi-pill {
-      border-color: rgba(251, 186, 0, 0.45);
+      border-color: #FBBA00;
       color: #FDE68A;
     }
     .mk-hill-pill:hover {
-      border-color: rgba(255, 255, 255, 0.35);
+      background: #22262D;
+      border-color: #8C95A6;
       color: #FFFFFF;
     }
     .mk-hill-pill.is-active {
-      background: rgba(34, 38, 45, 0.96);
+      background: #22262D;
       border-color: #FBBA00;
       color: #FFFFFF;
-      box-shadow: 0 0 12px rgba(251, 186, 0, 0.25);
     }
     .mk-hill-dot {
       width: 7px;
@@ -212,14 +208,13 @@ function injectMotorkapPageStyles() {
       left: 16px;
       bottom: 16px;
       z-index: 10;
-      width: 332px;
+      width: 344px;
       max-width: calc(100vw - 32px);
-      background: rgba(26, 29, 34, 0.9);
-      backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 22px;
+      background: #1A1D22;
+      border: 1px solid #343943;
+      border-radius: 12px;
       padding: 14px 16px;
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
       pointer-events: auto;
     }
     .mk-inst-top {
@@ -241,19 +236,34 @@ function injectMotorkapPageStyles() {
     .mk-gov-badge {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 2px 8px;
-      border-radius: 999px;
+      gap: 6px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
       margin-bottom: 4px;
     }
-    .mk-gov-badge.is-green { background: rgba(0, 155, 72, 0.22); color: #6EE7B7; border: 1px solid rgba(0, 155, 72, 0.45); }
-    .mk-gov-badge.is-orange { background: rgba(251, 186, 0, 0.2); color: #FBBA00; border: 1px solid rgba(251, 186, 0, 0.45); }
-    .mk-gov-badge.is-red { background: rgba(255, 53, 33, 0.22); color: #FF6253; border: 1px solid rgba(255, 53, 33, 0.45); }
+    .mk-gov-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .mk-gov-badge.is-green { color: #6EE7B7; }
+    .mk-gov-badge.is-green .mk-gov-dot { background: #009B48; }
+    .mk-gov-badge.is-orange { color: #FBBA00; }
+    .mk-gov-badge.is-orange .mk-gov-dot { background: #FBBA00; }
+    .mk-gov-badge.is-red { color: #FF6253; }
+    .mk-gov-badge.is-red .mk-gov-dot { background: #FF3521; }
+    .mk-t50-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     .mk-t50-line {
       font-family: "Barlow Condensed", "Lato", sans-serif;
       font-size: 24px;
@@ -262,12 +272,54 @@ function injectMotorkapPageStyles() {
       color: #FFFFFF;
       letter-spacing: 0.02em;
     }
+    .mk-t50-toggle {
+      appearance: none;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #8C95A6;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .mk-t50-toggle:hover {
+      color: #FFFFFF;
+    }
     .mk-lambda-line {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-variant-numeric: tabular-nums;
-      font-size: 11px;
-      color: #8C95A6;
-      margin-top: 2px;
+      font-size: 10.5px;
+      color: #D0D3D8;
+      margin-top: 3px;
+      line-height: 1.35;
+    }
+    .mk-t50-help {
+      background: #12151B;
+      border: 1px solid #343943;
+      border-radius: 8px;
+      padding: 9px 10px;
+      margin-bottom: 10px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #D0D3D8;
+    }
+    .mk-t50-help-link {
+      appearance: none;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      margin-top: 5px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #FBBA00;
+      cursor: pointer;
+      display: inline-block;
+    }
+    .mk-t50-help-link:hover {
+      text-decoration: underline;
     }
     .mk-drivers-grid {
       display: grid;
@@ -277,20 +329,20 @@ function injectMotorkapPageStyles() {
     }
     .mk-driver-cell {
       appearance: none;
-      background: rgba(18, 21, 27, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 11px;
+      background: #12151B;
+      border: 1px solid #2A2F38;
+      border-radius: 8px;
       padding: 6px 6px;
       text-align: center;
       cursor: pointer;
       transition: border-color 0.15s ease, background 0.15s ease;
     }
     .mk-driver-cell:hover {
-      border-color: rgba(255, 255, 255, 0.32);
+      border-color: #8C95A6;
     }
     .mk-driver-cell.is-lens-active {
       border-color: #FBBA00;
-      background: rgba(251, 186, 0, 0.12);
+      background: #22262D;
     }
     .mk-driver-lbl {
       display: block;
@@ -314,7 +366,7 @@ function injectMotorkapPageStyles() {
       align-items: center;
       gap: 8px;
       padding-top: 8px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      border-top: 1px solid #2A2F38;
       font-size: 11.5px;
       color: #D0D3D8;
     }
@@ -346,12 +398,11 @@ function injectMotorkapPageStyles() {
       z-index: 10;
       width: 340px;
       max-width: calc(100vw - 32px);
-      background: rgba(26, 29, 34, 0.9);
-      backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 22px;
+      background: #1A1D22;
+      border: 1px solid #343943;
+      border-radius: 12px;
       padding: 13px 14px;
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
       pointer-events: auto;
       transition: opacity 0.2s ease, transform 0.22s ease;
     }
@@ -379,11 +430,11 @@ function injectMotorkapPageStyles() {
     }
     .mk-pulse-btn {
       appearance: none;
-      border: 1px solid rgba(255, 53, 33, 0.55);
-      background: rgba(255, 53, 33, 0.16);
-      color: #FECACA;
-      border-radius: 999px;
-      padding: 3px 9px;
+      border: 1px solid #FF3521;
+      background: #22262D;
+      color: #FFFFFF;
+      border-radius: 4px;
+      padding: 4px 9px;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-size: 10px;
       font-weight: 700;
@@ -403,9 +454,9 @@ function injectMotorkapPageStyles() {
       appearance: none;
       width: 100%;
       text-align: left;
-      background: rgba(18, 21, 27, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
+      background: #12151B;
+      border: 1px solid #2A2F38;
+      border-radius: 8px;
       padding: 7px 10px;
       color: #FFFFFF;
       cursor: pointer;
@@ -415,8 +466,8 @@ function injectMotorkapPageStyles() {
       transition: border-color 0.15s ease, background 0.15s ease;
     }
     .mk-dock-item:hover {
-      border-color: rgba(251, 186, 0, 0.55);
-      background: rgba(34, 38, 45, 0.92);
+      border-color: #FBBA00;
+      background: #22262D;
     }
     .mk-dock-item-top {
       display: flex;
@@ -439,17 +490,17 @@ function injectMotorkapPageStyles() {
       position: absolute;
       z-index: 15;
       pointer-events: none;
-      background: rgba(18, 21, 27, 0.95);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      border-radius: 12px;
+      background: #12151B;
+      border: 1px solid #4E5460;
+      border-radius: 8px;
       padding: 8px 12px;
       max-width: 260px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
       transform: translate(-50%, -118%);
       display: none;
     }
 
-    /* Right Slide-in Glass Inspector Drawer */
+    /* Right Slide-in Inspector Drawer */
     .mk-drawer {
       position: absolute;
       top: 136px;
@@ -458,11 +509,10 @@ function injectMotorkapPageStyles() {
       width: 430px;
       max-width: calc(100vw - 32px);
       z-index: 20;
-      background: rgba(26, 29, 34, 0.94);
-      backdrop-filter: blur(22px);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 24px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+      background: #1A1D22;
+      border: 1px solid #343943;
+      border-radius: 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
       display: flex;
       flex-direction: column;
       transform: translateX(calc(100% + 28px));
@@ -477,7 +527,7 @@ function injectMotorkapPageStyles() {
     }
     .mk-drawer-head {
       padding: 16px 18px 13px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid #2A2F38;
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
@@ -486,38 +536,57 @@ function injectMotorkapPageStyles() {
     .mk-drawer-badges {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 7px;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
     }
-    .mk-badge {
+    .mk-tag-solid {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 10.5px;
-      font-weight: 600;
-      background: rgba(255, 255, 255, 0.08);
-      color: #D0D3D8;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
     }
-    .mk-badge-new {
+    .mk-tag-solid.is-new {
       background: #FF3521;
       color: #FFFFFF;
     }
-    .mk-badge-override {
-      background: rgba(251, 186, 0, 0.2);
-      border: 1px solid rgba(251, 186, 0, 0.5);
-      color: #FBBA00;
+    .mk-tag-solid.is-override {
+      background: #FBBA00;
+      color: #12151B;
+    }
+    .mk-meta-theme {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .mk-meta-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .mk-meta-inline {
+      color: #8C95A6;
+      font-weight: 500;
     }
     .mk-drawer-close {
       appearance: none;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(18, 21, 27, 0.7);
+      border: 1px solid #343943;
+      background: #12151B;
       color: #FFFFFF;
       width: 30px;
       height: 30px;
-      border-radius: 50%;
+      border-radius: 6px;
       font-size: 15px;
       line-height: 1;
       cursor: pointer;
@@ -550,11 +619,15 @@ function injectMotorkapPageStyles() {
       margin: 0;
     }
     .mk-override-note {
-      background: rgba(251, 186, 0, 0.12);
-      border: 1px solid rgba(251, 186, 0, 0.35);
-      border-radius: 12px;
+      background: #12151B;
+      border: 1px solid #343943;
+      border-radius: 8px;
       padding: 9px 12px;
       font-size: 12px;
+      color: #D0D3D8;
+      line-height: 1.45;
+    }
+    .mk-override-note strong {
       color: #FBBA00;
     }
     .mk-score-strip {
@@ -563,9 +636,9 @@ function injectMotorkapPageStyles() {
       gap: 7px;
     }
     .mk-score-chip {
-      background: rgba(18, 21, 27, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 11px;
+      background: #12151B;
+      border: 1px solid #2A2F38;
+      border-radius: 8px;
       padding: 7px 5px;
       text-align: center;
       font-family: "IBM Plex Mono", ui-monospace, monospace;
@@ -597,9 +670,9 @@ function injectMotorkapPageStyles() {
       appearance: none;
       width: 100%;
       text-align: left;
-      background: rgba(18, 21, 27, 0.76);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 12px;
+      background: #12151B;
+      border: 1px solid #2A2F38;
+      border-radius: 8px;
       padding: 8px 11px;
       color: #FFFFFF;
       cursor: pointer;
@@ -610,7 +683,7 @@ function injectMotorkapPageStyles() {
     }
     .mk-neuron-chip:hover {
       border-color: #FBBA00;
-      background: rgba(34, 38, 45, 0.92);
+      background: #22262D;
     }
     .mk-neuron-route {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
@@ -627,9 +700,9 @@ function injectMotorkapPageStyles() {
       line-height: 1.35;
     }
     .mk-article-card {
-      background: rgba(18, 21, 27, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 13px;
+      background: #12151B;
+      border: 1px solid #2A2F38;
+      border-radius: 8px;
       padding: 9px 11px;
       display: flex;
       flex-direction: column;
@@ -661,9 +734,9 @@ function injectMotorkapPageStyles() {
       margin: 0;
     }
     .mk-agreement-box {
-      background: rgba(18, 21, 27, 0.7);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 12px;
+      background: #12151B;
+      border: 1px solid #2A2F38;
+      border-radius: 8px;
       padding: 9px 11px;
     }
     .mk-agreement-head {
@@ -675,19 +748,19 @@ function injectMotorkapPageStyles() {
     }
     .mk-agreement-bar {
       height: 6px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+      background: #2A2F38;
       overflow: hidden;
     }
     .mk-agreement-fill {
       height: 100%;
-      border-radius: 999px;
+      border-radius: 4px;
       transition: width 0.25s ease;
     }
     .mk-run-card {
-      background: rgba(18, 21, 27, 0.76);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 14px;
+      background: #12151B;
+      border: 1px solid #2A2F38;
+      border-radius: 8px;
       padding: 10px 12px;
     }
     .mk-run-top {
@@ -716,7 +789,7 @@ function injectMotorkapPageStyles() {
     }
     .mk-drawer-foot {
       padding: 12px 18px 16px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      border-top: 1px solid #2A2F38;
       display: flex;
       gap: 10px;
     }
@@ -724,7 +797,7 @@ function injectMotorkapPageStyles() {
       width: 100%;
       appearance: none;
       border: 0;
-      border-radius: 999px;
+      border-radius: 8px;
       background: #FF3521;
       color: #FFFFFF;
       font-family: "Lato", sans-serif;
@@ -926,10 +999,23 @@ export function renderMotorkapPage(
           ${buildCompassSvg(0)}
         </div>
         <div class="mk-inst-metrics">
-          <span class="mk-gov-badge is-orange" data-role="gov-badge">${escapeHtml(fallbackCox.govLevel.shortLabel)}</span>
-          <div class="mk-t50-line" data-role="t50-line">T50 ${fallbackCox.t50.toFixed(2)}j · ca. ${Math.round(2026 + fallbackCox.t50)}</div>
-          <div class="mk-lambda-line" data-role="lambda-line">Lambda(t) = ${fallbackCox.lambdaTotal.toFixed(4)} / jaar</div>
+          <div class="mk-gov-badge is-orange" data-role="gov-badge">
+            <span class="mk-gov-dot"></span>
+            <span data-role="gov-badge-text">${escapeHtml(fallbackCox.govLevel.shortLabel)}</span>
+          </div>
+          <div class="mk-t50-head">
+            <div class="mk-t50-line" data-role="t50-line">T50 ${fallbackCox.t50.toFixed(2)}j · ca. ${Math.round(2026 + fallbackCox.t50)}</div>
+            <button type="button" class="mk-t50-toggle" data-role="t50-toggle" aria-expanded="false">? Wat is T50?</button>
+          </div>
+          <div class="mk-lambda-line" data-role="lambda-line">50% kans op regieverlies binnen ${fallbackCox.t50.toFixed(2)}j · Lambda = ${fallbackCox.lambdaTotal.toFixed(4)}/j</div>
         </div>
+      </div>
+
+      <div class="mk-t50-help" data-role="t50-help" hidden>
+        <div>
+          <strong>T50</strong> is het mediane kantelpunt: het moment waarop de gecumuleerde kans op verlies van menselijke regie (p-zoo, mierenhoop en p-doom samen) exact 50% bereikt bij het huidige risicotempo Lambda(t) = ln(2) / T50.
+        </div>
+        <button type="button" class="mk-t50-help-link" data-role="t50-faq-link">Volledige uitleg in FAQ -&gt;</button>
       </div>
 
       <div class="mk-drivers-grid" data-role="drivers-grid">
@@ -981,7 +1067,11 @@ export function renderMotorkapPage(
   const hillsStrip = page.querySelector('[data-role="hills-strip"]');
   const compassWrap = page.querySelector('[data-role="compass-wrap"]');
   const govBadge = page.querySelector('[data-role="gov-badge"]');
+  const govBadgeText = page.querySelector('[data-role="gov-badge-text"]');
   const t50Line = page.querySelector('[data-role="t50-line"]');
+  const t50Toggle = page.querySelector('[data-role="t50-toggle"]');
+  const t50Help = page.querySelector('[data-role="t50-help"]');
+  const t50FaqLink = page.querySelector('[data-role="t50-faq-link"]');
   const lambdaLine = page.querySelector('[data-role="lambda-line"]');
   const driversGrid = page.querySelector('[data-role="drivers-grid"]');
   const activeHillNameEl = page.querySelector('[data-role="active-hill-name"]');
@@ -1127,13 +1217,15 @@ export function renderMotorkapPage(
     if (govBadge) {
       const code = gov && gov.code ? gov.code : "orange";
       govBadge.className = `mk-gov-badge is-${code}`;
-      govBadge.textContent = (gov && gov.label) ? gov.label : "STATUS: ORANJE";
+      if (govBadgeText) {
+        govBadgeText.textContent = (gov && gov.label) ? gov.label : "STATUS: ORANJE";
+      }
     }
     if (t50Line) {
       t50Line.textContent = `T50 ${t50.toFixed(2)}j · ca. ${Math.round(2026 + t50)}`;
     }
     if (lambdaLine) {
-      lambdaLine.textContent = `Lambda(t) = ${lam.toFixed(4)} / jaar`;
+      lambdaLine.textContent = `50% kans op regieverlies binnen ${t50.toFixed(2)}j · Lambda = ${lam.toFixed(4)}/j`;
     }
     if (driversGrid) {
       driversGrid.innerHTML = `
@@ -1212,13 +1304,13 @@ export function renderMotorkapPage(
     const runs = rawRuns.slice(0, 3).map((r, idx) => normalizeBeaconRun(r, idx, beacon));
 
     drawerBadges.innerHTML = `
-      ${isRecent ? `<span class="mk-badge mk-badge-new">NIEUW</span>` : ""}
-      <span class="mk-badge" style="border:1px solid ${escapeHtml(beacon.colorHex || "#FBBA00")};color:${escapeHtml(beacon.colorHex || "#FBBA00")};">
-        ${escapeHtml(beacon.themeName || beacon.themeSlug || "Thema")}
+      ${isRecent ? `<span class="mk-tag-solid is-new">NIEUW</span>` : ""}
+      <span class="mk-meta-theme" style="color:${escapeHtml(beacon.colorHex || "#FBBA00")};">
+        <span class="mk-meta-swatch" style="background:${escapeHtml(beacon.colorHex || "#FBBA00")};"></span>
+        <span>${escapeHtml(beacon.themeName || beacon.themeSlug || "Thema")}</span>
       </span>
-      <span class="mk-badge">${escapeHtml(tierLabel)} · w=${weight}</span>
-      ${dateLabel ? `<span class="mk-badge">${escapeHtml(dateLabel)}</span>` : ""}
-      ${isOverride ? `<span class="mk-badge mk-badge-override">Handmatig gecorrigeerd</span>` : ""}
+      <span class="mk-meta-inline">${escapeHtml(tierLabel)} · w=${weight}${dateLabel ? ` · ${escapeHtml(dateLabel)}` : ""}</span>
+      ${isOverride ? `<span class="mk-tag-solid is-override">Handmatig gecorrigeerd</span>` : ""}
     `;
 
     drawerTitle.textContent = beacon.title_nl || beacon.slug || "Gebeurtenis";
@@ -1341,11 +1433,11 @@ export function renderMotorkapPage(
       .filter((b) => String(b.hillId) === String(hill.id) || b.themeSlug === hill.slug);
 
     drawerBadges.innerHTML = `
-      <span class="mk-badge" style="border:1px solid ${isRsi ? "#FBBA00" : escapeHtml(hill.accentHex || "#FBBA00")};color:${isRsi ? "#FBBA00" : escapeHtml(hill.accentHex || "#FBBA00")};">
-        ${isRsi ? "RSI · CENTRALE KERN" : "THEMA-ANKERPUNT"}
+      <span class="mk-meta-theme" style="color:${isRsi ? "#FBBA00" : escapeHtml(hill.accentHex || "#FBBA00")};">
+        <span class="mk-meta-swatch" style="background:${isRsi ? "#FBBA00" : escapeHtml(hill.accentHex || "#FBBA00")};"></span>
+        <span>${isRsi ? "RSI · CENTRALE KERN" : "THEMA-ANKERPUNT"}</span>
       </span>
-      <span class="mk-badge">Driver: ${escapeHtml(String(hill.dominantDriver || "doom").toUpperCase())}</span>
-      <span class="mk-badge">${beacons.length} gebeurtenis${beacons.length === 1 ? "" : "sen"}</span>
+      <span class="mk-meta-inline">Driver: ${escapeHtml(String(hill.dominantDriver || "doom").toUpperCase())} · ${beacons.length} gebeurtenis${beacons.length === 1 ? "" : "sen"}</span>
     `;
 
     drawerTitle.textContent = hill.name || (themeMeta && themeMeta.name) || "Thema";
@@ -1504,6 +1596,16 @@ export function renderMotorkapPage(
   // Event wiring
   backBtn.addEventListener("click", () => go("/"));
   drawerClose.addEventListener("click", closeDrawer);
+  if (t50Toggle && t50Help) {
+    t50Toggle.addEventListener("click", () => {
+      const nextHidden = !t50Help.hidden;
+      t50Help.hidden = nextHidden;
+      t50Toggle.setAttribute("aria-expanded", String(!nextHidden));
+    });
+  }
+  if (t50FaqLink) {
+    t50FaqLink.addEventListener("click", () => go("/faq"));
+  }
 
   dossierBtn.addEventListener("click", () => {
     if (selectedBeacon && selectedBeacon.slug) {
