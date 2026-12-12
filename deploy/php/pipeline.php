@@ -102,6 +102,51 @@ function pdoom_http_post_json(string $url, array $headers, array $payload, int $
     return is_array($decoded) ? $decoded : null;
 }
 
+function pdoom_http_post_json_multi(array $requests, int $timeoutSec = 25): array
+{
+    if (!function_exists('curl_multi_init') || !$requests) {
+        return [];
+    }
+    $mh = curl_multi_init();
+    $handles = [];
+    foreach ($requests as $idx => $req) {
+        $ch = curl_init($req['url']);
+        $hdrLines = array_merge(['Content-Type: application/json'], $req['headers'] ?? []);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_HTTPHEADER => $hdrLines,
+            CURLOPT_POSTFIELDS => json_encode($req['payload'], JSON_UNESCAPED_UNICODE),
+            CURLOPT_TIMEOUT => $timeoutSec,
+            CURLOPT_CONNECTTIMEOUT => 6,
+        ]);
+        curl_multi_add_handle($mh, $ch);
+        $handles[$idx] = $ch;
+    }
+    do {
+        $status = curl_multi_exec($mh, $active);
+        if ($active) {
+            curl_multi_select($mh, 1.0);
+        }
+    } while ($active && $status === CURLM_OK);
+
+    $results = [];
+    foreach ($handles as $idx => $ch) {
+        $raw = curl_multi_getcontent($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_multi_remove_handle($mh, $ch);
+        curl_close($ch);
+        if (is_string($raw) && $code >= 200 && $code < 300) {
+            $decoded = json_decode($raw, true);
+            $results[$idx] = is_array($decoded) ? $decoded : null;
+        } else {
+            $results[$idx] = null;
+        }
+    }
+    curl_multi_close($mh);
+    return $results;
+}
+
 function pdoom_fetch_live_articles(int $limit = 6, string $themeQuery = ''): array
 {
     $q = $themeQuery !== '' ? $themeQuery : 'AI safety OR frontier AI OR AI governance';
@@ -237,9 +282,21 @@ function pdoom_parse_llm_json(string $rawText): ?array
 {
     $trimmed = trim($rawText);
     $unfenced = preg_replace('/^```(?:json)?\s*/i', '', $trimmed) ?? $trimmed;
-    $unfenced = preg_replace('/\s*```$/i', '', $unfenced) ?? $unfenced;
-    $decoded = json_decode(trim($unfenced), true);
-    return is_array($decoded) ? $decoded : null;
+    $unfenced = trim(preg_replace('/\s*```$/i', '', $unfenced) ?? $unfenced);
+    $decoded = json_decode($unfenced, true);
+    if (is_array($decoded)) {
+        return $decoded;
+    }
+    $start = strpos($unfenced, '{');
+    $end = strrpos($unfenced, '}');
+    if ($start !== false && $end !== false && $end > $start) {
+        $slice = substr($unfenced, $start, $end - $start + 1);
+        $decoded = json_decode($slice, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+    }
+    return null;
 }
 
 function pdoom_run_llm_three_runs(array $config, array $articles, string $theme, ?string $preferredProvider = null): array
@@ -269,106 +326,136 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
         ];
     }
 
-    $prompt = "Classificeer deze AI-nieuwsgebeurtenis in strikt JSON met velden event_title (max 120 tekens, NL), theme (een van misalignment,takeover,capabilities,policies,rsi,lab_race,cybersecurity,instrumental,cbrn), scores ({gov,zoo,mier,doom} elk int -2..2), rationale (beknopt NL).\n\nArtikelen:\n"
+    $prompt = "Classificeer deze AI-nieuwsgebeurtenis in strikt JSON (zonder extra uitleg of markdown) met exact deze velden: {\"event_title\":\"korte NL titel max 120 tekens\",\"theme\":\"een van misalignment,takeover,capabilities,policies,rsi,lab_race,cybersecurity,instrumental,cbrn\",\"scores\":{\"gov\":0,\"zoo\":0,\"mier\":0,\"doom\":0},\"rationale\":\"beknopte NL toelichting\"}. Gebruik gehele getallen van -2 tot 2 voor scores.\n\nArtikelen:\n"
         . json_encode(array_map(static fn($a) => ['title' => $a['title'], 'publisher' => $a['publisher'] ?? '', 'summary' => $a['summary'] ?? ''], $articles), JSON_UNESCAPED_UNICODE);
 
     $runs = [];
     $modelUsed = 'pdoom-simulator-v1';
     $totalCost = 0.0;
-    for ($i = 0; $i < 3; $i++) {
-        $parsed = null;
-        if ($provider === 'openrouter' && $config['openrouterApiKey'] !== '') {
-            $modelUsed = $config['openrouterModel'] !== '' ? $config['openrouterModel'] : 'openrouter/free';
-            $resp = pdoom_http_post_json(
-                'https://openrouter.ai/api/v1/chat/completions',
-                [
+
+    if ($provider === 'openrouter' && $config['openrouterApiKey'] !== '') {
+        $modelUsed = $config['openrouterModel'] !== '' ? $config['openrouterModel'] : 'openrouter/free';
+        $isFreeModel = $modelUsed === 'openrouter/free' || str_ends_with($modelUsed, ':free');
+        $requests = [];
+        for ($i = 1; $i <= 3; $i++) {
+            $payload = [
+                'model' => $modelUsed,
+                'temperature' => 0.2,
+                'messages' => [
+                    ['role' => 'system', 'content' => 'Je bent een analytisch classificatiemodel voor p-doom.be. Antwoord uitsluitend met een geldig JSON-object in het Nederlands met velden event_title, theme, scores (gov, zoo, mier, doom in -2..2) en rationale.'],
+                    ['role' => 'user', 'content' => "Onafhankelijke beoordelingsrun #{$i}.\n\n{$prompt}"],
+                ],
+            ];
+            if (!$isFreeModel) {
+                $payload['response_format'] = ['type' => 'json_object'];
+            }
+            $requests[$i] = [
+                'url' => 'https://openrouter.ai/api/v1/chat/completions',
+                'headers' => [
                     'Authorization: Bearer ' . $config['openrouterApiKey'],
                     'HTTP-Referer: https://assurio.be/pdoom',
                     'X-Title: p-doom.be (SyntraPXL)',
                 ],
-                [
-                    'model' => $modelUsed,
-                    'temperature' => 0.2,
-                    'response_format' => ['type' => 'json_object'],
-                    'messages' => [
-                        ['role' => 'system', 'content' => 'Je bent een analytisch classificatiemodel voor p-doom.be. Antwoord uitsluitend met een geldig JSON-object in het Nederlands.'],
-                        ['role' => 'user', 'content' => $prompt],
-                    ],
-                ]
-            );
-            $isFreeModel = $modelUsed === 'openrouter/free' || str_ends_with($modelUsed, ':free');
+                'payload' => $payload,
+            ];
+        }
+
+        $responses = pdoom_http_post_json_multi($requests, 25);
+        foreach ($responses as $resp) {
+            if (!is_array($resp)) {
+                continue;
+            }
+            if (!empty($resp['model']) && is_string($resp['model'])) {
+                $modelUsed = $resp['model'];
+            }
             if (isset($resp['usage']['cost']) && is_numeric($resp['usage']['cost'])) {
                 $totalCost += (float) $resp['usage']['cost'];
             } else {
                 $totalCost += $isFreeModel ? 0.0 : 0.0008;
             }
             $txt = $resp['choices'][0]['message']['content'] ?? null;
-            if (is_string($txt)) {
-                $parsed = pdoom_parse_llm_json($txt);
-            }
-        } elseif ($provider === 'gemini' && $config['geminiApiKey'] !== '') {
-            $modelUsed = 'gemini-2.5-flash';
-            $totalCost += 0.0008;
-            $resp = pdoom_http_post_json(
-                'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . urlencode($config['geminiApiKey']),
-                [],
-                [
-                    'contents' => [['parts' => [['text' => $prompt]]]],
-                    'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.2],
-                ]
-            );
-            $txt = $resp['candidates'][0]['content']['parts'][0]['text'] ?? null;
-            if (is_string($txt)) {
-                $parsed = pdoom_parse_llm_json($txt);
-            }
-        } elseif ($provider === 'openai' && $config['openaiApiKey'] !== '') {
-            $modelUsed = 'gpt-4o-mini';
-            $totalCost += 0.0008;
-            $resp = pdoom_http_post_json(
-                'https://api.openai.com/v1/chat/completions',
-                ['Authorization: Bearer ' . $config['openaiApiKey']],
-                [
-                    'model' => 'gpt-4o-mini',
-                    'temperature' => 0.2,
-                    'response_format' => ['type' => 'json_object'],
-                    'messages' => [['role' => 'user', 'content' => $prompt]],
-                ]
-            );
-            $txt = $resp['choices'][0]['message']['content'] ?? null;
-            if (is_string($txt)) {
-                $parsed = pdoom_parse_llm_json($txt);
-            }
-        } elseif ($provider === 'anthropic' && $config['anthropicApiKey'] !== '') {
-            $modelUsed = 'claude-3-5-haiku-latest';
-            $totalCost += 0.0008;
-            $resp = pdoom_http_post_json(
-                'https://api.anthropic.com/v1/messages',
-                ['x-api-key: ' . $config['anthropicApiKey'], 'anthropic-version: 2023-06-01'],
-                [
-                    'model' => 'claude-3-5-haiku-latest',
-                    'max_tokens' => 450,
-                    'temperature' => 0.2,
-                    'messages' => [['role' => 'user', 'content' => $prompt . "\nAntwoord uitsluitend met een geldig JSON-object."]],
-                ]
-            );
-            $txt = $resp['content'][0]['text'] ?? null;
-            if (is_string($txt)) {
-                $parsed = pdoom_parse_llm_json($txt);
+            $parsed = is_string($txt) ? pdoom_parse_llm_json($txt) : null;
+            if (is_array($parsed) && isset($parsed['scores']) && is_array($parsed['scores']) && !empty($parsed['event_title'])) {
+                $runs[] = [
+                    'event_title' => mb_substr((string) $parsed['event_title'], 0, 120, 'UTF-8'),
+                    'theme' => (string) ($parsed['theme'] ?? $theme),
+                    'scores' => [
+                        'gov' => max(-2, min(2, (int) ($parsed['scores']['gov'] ?? 0))),
+                        'zoo' => max(-2, min(2, (int) ($parsed['scores']['zoo'] ?? 0))),
+                        'mier' => max(-2, min(2, (int) ($parsed['scores']['mier'] ?? 0))),
+                        'doom' => max(-2, min(2, (int) ($parsed['scores']['doom'] ?? 0))),
+                    ],
+                    'rationale' => (string) ($parsed['rationale'] ?? 'LLM-beoordeling afgerond.'),
+                ];
             }
         }
+    } else {
+        for ($i = 0; $i < 3; $i++) {
+            $parsed = null;
+            if ($provider === 'gemini' && $config['geminiApiKey'] !== '') {
+                $modelUsed = 'gemini-2.5-flash';
+                $totalCost += 0.0008;
+                $resp = pdoom_http_post_json(
+                    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . urlencode($config['geminiApiKey']),
+                    [],
+                    [
+                        'contents' => [['parts' => [['text' => $prompt]]]],
+                        'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.2],
+                    ]
+                );
+                $txt = $resp['candidates'][0]['content']['parts'][0]['text'] ?? null;
+                if (is_string($txt)) {
+                    $parsed = pdoom_parse_llm_json($txt);
+                }
+            } elseif ($provider === 'openai' && $config['openaiApiKey'] !== '') {
+                $modelUsed = 'gpt-4o-mini';
+                $totalCost += 0.0008;
+                $resp = pdoom_http_post_json(
+                    'https://api.openai.com/v1/chat/completions',
+                    ['Authorization: Bearer ' . $config['openaiApiKey']],
+                    [
+                        'model' => 'gpt-4o-mini',
+                        'temperature' => 0.2,
+                        'response_format' => ['type' => 'json_object'],
+                        'messages' => [['role' => 'user', 'content' => $prompt]],
+                    ]
+                );
+                $txt = $resp['choices'][0]['message']['content'] ?? null;
+                if (is_string($txt)) {
+                    $parsed = pdoom_parse_llm_json($txt);
+                }
+            } elseif ($provider === 'anthropic' && $config['anthropicApiKey'] !== '') {
+                $modelUsed = 'claude-3-5-haiku-latest';
+                $totalCost += 0.0008;
+                $resp = pdoom_http_post_json(
+                    'https://api.anthropic.com/v1/messages',
+                    ['x-api-key: ' . $config['anthropicApiKey'], 'anthropic-version: 2023-06-01'],
+                    [
+                        'model' => 'claude-3-5-haiku-latest',
+                        'max_tokens' => 450,
+                        'temperature' => 0.2,
+                        'messages' => [['role' => 'user', 'content' => $prompt . "\nAntwoord uitsluitend met een geldig JSON-object."]],
+                    ]
+                );
+                $txt = $resp['content'][0]['text'] ?? null;
+                if (is_string($txt)) {
+                    $parsed = pdoom_parse_llm_json($txt);
+                }
+            }
 
-        if (is_array($parsed) && isset($parsed['scores']) && is_array($parsed['scores']) && !empty($parsed['event_title'])) {
-            $runs[] = [
-                'event_title' => mb_substr((string) $parsed['event_title'], 0, 120, 'UTF-8'),
-                'theme' => (string) ($parsed['theme'] ?? $theme),
-                'scores' => [
-                    'gov' => max(-2, min(2, (int) ($parsed['scores']['gov'] ?? 0))),
-                    'zoo' => max(-2, min(2, (int) ($parsed['scores']['zoo'] ?? 0))),
-                    'mier' => max(-2, min(2, (int) ($parsed['scores']['mier'] ?? 0))),
-                    'doom' => max(-2, min(2, (int) ($parsed['scores']['doom'] ?? 0))),
-                ],
-                'rationale' => (string) ($parsed['rationale'] ?? 'LLM-beoordeling afgerond.'),
-            ];
+            if (is_array($parsed) && isset($parsed['scores']) && is_array($parsed['scores']) && !empty($parsed['event_title'])) {
+                $runs[] = [
+                    'event_title' => mb_substr((string) $parsed['event_title'], 0, 120, 'UTF-8'),
+                    'theme' => (string) ($parsed['theme'] ?? $theme),
+                    'scores' => [
+                        'gov' => max(-2, min(2, (int) ($parsed['scores']['gov'] ?? 0))),
+                        'zoo' => max(-2, min(2, (int) ($parsed['scores']['zoo'] ?? 0))),
+                        'mier' => max(-2, min(2, (int) ($parsed['scores']['mier'] ?? 0))),
+                        'doom' => max(-2, min(2, (int) ($parsed['scores']['doom'] ?? 0))),
+                    ],
+                    'rationale' => (string) ($parsed['rationale'] ?? 'LLM-beoordeling afgerond.'),
+                ];
+            }
         }
     }
 

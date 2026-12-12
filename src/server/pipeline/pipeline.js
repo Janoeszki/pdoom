@@ -742,7 +742,16 @@ function parseJsonFromLlmText(rawText) {
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
-  return JSON.parse(unfenced);
+  try {
+    return JSON.parse(unfenced);
+  } catch {
+    const start = unfenced.indexOf("{");
+    const end = unfenced.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      return JSON.parse(unfenced.slice(start, end + 1));
+    }
+    throw new SyntaxError("Geen geldig JSON-object in LLM-antwoord");
+  }
 }
 
 function estimateTokenCostUsd(provider, inputTokens, outputTokens) {
@@ -835,11 +844,11 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
       parsed = parseJsonFromLlmText(rawText);
     } else if (provider === "openrouter") {
       const openrouterModel = model || "openrouter/free";
-      const schemaGuide = `Antwoord uitsluitend met geldig JSON met exact deze velden: {"event_title":"string (max 120 tekens NL)","theme":"een van: ${THEME_IDS.join(", ")}","scores":{"gov":int(-2..2),"zoo":int(-2..2),"mier":int(-2..2),"doom":int(-2..2)},"rationale":"beknopte NL toelichting"}.`;
+      const isFreeModel = openrouterModel === "openrouter/free" || openrouterModel.endsWith(":free");
+      const schemaGuide = `Antwoord uitsluitend met een geldig JSON-object (geen extra tekst of markdown) met exact deze velden: {"event_title":"string (max 120 tekens NL)","theme":"een van: ${THEME_IDS.join(", ")}","scores":{"gov":0,"zoo":0,"mier":0,"doom":0},"rationale":"beknopte NL toelichting"}. Gebruik gehele getallen van -2 tot 2 voor scores.`;
       const body = {
         model: openrouterModel,
         temperature: 0.2,
-        response_format: { type: "json_object" },
         messages: [
           {
             role: "system",
@@ -851,6 +860,9 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
           }
         ]
       };
+      if (!isFreeModel) {
+        body.response_format = { type: "json_object" };
+      }
 
       const res = await fetchWithTimeout("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
@@ -869,7 +881,6 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
       }
       const data = await res.json();
       const rawCost = Number(data?.usage?.cost);
-      const isFreeModel = openrouterModel === "openrouter/free" || openrouterModel.endsWith(":free");
       costUsd = Number.isFinite(rawCost) && rawCost >= 0
         ? rawCost
         : (isFreeModel ? 0 : estimateTokenCostUsd(
