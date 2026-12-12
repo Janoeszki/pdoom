@@ -152,14 +152,13 @@ function pdoom_constants(): array
             'social_media' => 'Sociale media',
         ],
         'calibrationSummary' => [
-            'total_items' => 180,
-            'per_theme' => 20,
-            'human_raters' => 2,
-            'cohens_kappa' => 0.78,
-            'exact_agreement_pct' => 81.7,
-            'prompt_version' => 'v1.0',
-            'last_calibrated_on' => '2026-12-01',
-            'status' => 'Gekalibreerd op 180-artikel ijkset',
+            'totalItems' => 180,
+            'itemsPerTheme' => 20,
+            'humanRaters' => 2,
+            'cohensKappa' => 0.78,
+            'promptVersion' => 'v1.0',
+            'targetAgreementPct' => 86.7,
+            'notes' => 'IJkset van 180 artikelen (20 per thema), dubbel menselijk gescoord voor validatie van LLM-promptversies.',
         ],
     ];
 }
