@@ -357,9 +357,9 @@ export function renderFaqPage(mainEl) {
             return `
               <div class="faq-item ${isOpen ? "open" : ""}">
                 <button type="button" class="faq-trigger" data-faq-toggle="${escapeHtml(item.id)}" aria-expanded="${isOpen ? "true" : "false"}">
-                  <span>
-                    <span class="tag muted" style="margin-right:8px;">${escapeHtml(item.category)}</span>
-                    ${escapeHtml(item.question)}
+                  <span class="faq-trigger-text">
+                    <span class="faq-cat-kicker">${escapeHtml(item.category)}</span>
+                    <span class="faq-question">${escapeHtml(item.question)}</span>
                   </span>
                   <span class="mono" style="font-size:13px; color:var(--color-basic-5);">${isOpen ? "&#9650;" : "&#9660;"}</span>
                 </button>
@@ -389,7 +389,7 @@ export function renderFaqPage(mainEl) {
           .map((t) => `
             <article class="glossary-card">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-                <span class="tag" style="background:${escapeHtml(t.accent)}; color:#FFFFFF;">${escapeHtml(t.category)}</span>
+                <span class="tag" style="background:${escapeHtml(t.accent)}; border-color:${escapeHtml(t.accent)}; color:#FFFFFF;">${escapeHtml(t.category)}</span>
               </div>
               <h3 class="display" style="font-size:26px; margin:2px 0 0; line-height:1.1;">${escapeHtml(t.term)}</h3>
               <div class="glossary-symbol">${escapeHtml(t.symbol)}</div>

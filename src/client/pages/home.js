@@ -254,7 +254,7 @@ export async function renderHomePage(mainEl, { navigate, appState, query }) {
             <div class="clock-row">
               <div class="clock-big">${active.t50.toFixed(1)} JAAR</div>
               <div class="clock-sub">
-                Mediaan kantelpunt: <strong style="color:#FFFFFF;" class="mono">ca. ${Math.round(MODEL.baseYear + active.t50)}</strong><br />
+                T50 = mediaan kantelpunt (50% kans op regieverlies voor <strong style="color:#FFFFFF;" class="mono">ca. ${Math.round(MODEL.baseYear + active.t50)}</strong>)<br />
                 90%-tijdvenster: <span class="mono">${active.t05.toFixed(1)}j - ${Math.round(active.t95)}j</span> &middot;
                 <span class="mono">5j p(doom): ${fmtPct(active.p5Doom)} · 5j p(zoo): ${fmtPct(active.p5Zoo)}</span>
               </div>
