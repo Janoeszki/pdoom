@@ -1,0 +1,26 @@
+{
+  "name": "pdoom",
+  "version": "1.0.0",
+  "description": "p-doom.be - Openbare AI-risico-index en Competing-Risks aftelklok (SyntraPXL Full stack & AI automation developer)",
+  "private": true,
+  "scripts": {
+    "dev:server": "node --watch src/server/index.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "node src/server/index.js",
+    "test": "node --test tests/*.test.js",
+    "seed": "node src/server/db/seeder.js",
+    "ingest": "node src/server/pipeline/cli-ingest.js"
+  },
+  "dependencies": {
+    "chart.js": "^4.4.8",
+    "express": "^5.1.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}
