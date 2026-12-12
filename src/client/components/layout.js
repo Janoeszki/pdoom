@@ -1,25 +1,5 @@
 import { withBase } from "../base-path.js";
-
-const TEAM_MEMBERS = [
-  { name: "Arda Aydemir", url: "https://www.linkedin.com/search/results/people/?keywords=Arda%20Aydemir", role: "in" },
-  { name: "Brett Brulez", url: "https://www.linkedin.com/search/results/people/?keywords=Brett%20Brulez", role: "in" },
-  { name: "Jeroen Pauwels", url: "https://www.linkedin.com/search/results/people/?keywords=Jeroen%20Pauwels", role: "in" },
-  { name: "Joachim Vandeuren", url: "https://www.linkedin.com/search/results/people/?keywords=Joachim%20Vandeuren", role: "in" },
-  { name: "Lily Stockmans", url: "https://www.linkedin.com/search/results/people/?keywords=Lily%20Stockmans", role: "in" },
-  { name: "Maarten Hoebeke", url: "https://www.linkedin.com/search/results/people/?keywords=Maarten%20Hoebeke", role: "in" },
-  { name: "Naomi Moschonas", url: "https://www.linkedin.com/search/results/people/?keywords=Naomi%20Moschonas", role: "in" },
-  { name: "Narayan Sysmans", url: "https://www.linkedin.com/search/results/people/?keywords=Narayan%20Sysmans", role: "in" },
-  { name: "Robin Machiels", url: "https://www.linkedin.com/search/results/people/?keywords=Robin%20Machiels", role: "in" },
-  { name: "Ruben Massart", url: "https://www.linkedin.com/search/results/people/?keywords=Ruben%20Massart", role: "in" },
-  { name: "Timothy Maree", url: "https://www.linkedin.com/search/results/people/?keywords=Timothy%20Maree", role: "in" },
-  { name: "Wesley Bogaerts", url: "https://www.linkedin.com/search/results/people/?keywords=Wesley%20Bogaerts", role: "in" },
-  { name: "Wesley Vaes", url: "https://www.linkedin.com/search/results/people/?keywords=Wesley%20Vaes", role: "in" },
-  {
-    name: "Massimo De Nittis",
-    url: "https://www.syntrapxl.be/opleidingen/voltijdse-dagopleiding-full-stack-ai-automation-developer",
-    role: "Docent"
-  }
-];
+import { TEAM_MEMBERS, SYNTRAPXL_COURSE_URL } from "../data/team.js";
 
 function syntraLogoSvg(gradId, textFill) {
   return `
@@ -79,6 +59,9 @@ export function updateShellNav(routeName) {
     motorkap: "motorkap",
     verloop: "verloop",
     methode: "methode",
+    faq: "faq",
+    team: "team",
+    "team-bio": "team",
     stem: "stem",
     klasbord: "stem",
     admin: "admin"
@@ -105,10 +88,24 @@ export function updateShellNav(routeName) {
 
 export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
   const teamHtml = TEAM_MEMBERS.map((m) => {
+    const bioHref = withBase(`/team/${encodeURIComponent(m.slug)}`);
     if (m.role === "Docent") {
-      return `<a class="team-link docent" href="${m.url}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(m.name)}</span><span class="team-role">Docent</span></a>`;
+      return `
+        <span class="team-chip docent">
+          <a class="team-bio-link" href="${bioHref}" data-link title="Bekijk bio van ${escapeHtml(m.name)}">
+            <span>${escapeHtml(m.name)}</span>
+            <span class="team-role">Docent</span>
+          </a>
+          <a class="team-in-link" href="${escapeHtml(m.linkedinUrl)}" target="_blank" rel="noopener noreferrer" title="LinkedIn van ${escapeHtml(m.name)}" aria-label="LinkedIn van ${escapeHtml(m.name)}">in</a>
+        </span>
+      `;
     }
-    return `<a class="team-link" href="${m.url}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(m.name)}</span><span class="team-in">in</span></a>`;
+    return `
+      <span class="team-chip">
+        <a class="team-bio-link" href="${bioHref}" data-link title="Bekijk bio van ${escapeHtml(m.name)}">${escapeHtml(m.name)}</a>
+        <a class="team-in-link" href="${escapeHtml(m.linkedinUrl)}" target="_blank" rel="noopener noreferrer" title="LinkedIn van ${escapeHtml(m.name)}" aria-label="LinkedIn van ${escapeHtml(m.name)}">in</a>
+      </span>
+    `;
   }).join("");
 
   rootEl.innerHTML = `
@@ -177,6 +174,7 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
             <div><a href="${withBase("/verloop")}" data-link>Historisch verloop (2023 - heden)</a></div>
             <div><a href="${withBase("/methode")}" data-link>Cox Competing-Risks &amp; Simulator</a></div>
             <div><a href="${withBase("/faq")}" data-link>FAQ &amp; Wetenschappelijke begrippenlijst</a></div>
+            <div><a href="${withBase("/team")}" data-link>Cursisten &amp; Team-bio's (SyntraPXL)</a></div>
           </div>
         </div>
 
@@ -192,8 +190,9 @@ export function renderAppShell(rootEl, { onNavigate, onHeaderSearch }) {
       </div>
 
       <div class="wrap footer-team">
-        <div class="footer-team-label">
-          Team · Cursisten <a href="https://www.syntrapxl.be/opleidingen/voltijdse-dagopleiding-full-stack-ai-automation-developer" target="_blank" rel="noopener noreferrer" style="color:#ffffff; text-decoration:underline;">Full stack &amp; AI automation developer</a> &amp; docent
+        <div class="footer-team-label" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span>Team · Cursisten <a href="${SYNTRAPXL_COURSE_URL}" target="_blank" rel="noopener noreferrer" style="color:#ffffff; text-decoration:underline;">Full stack &amp; AI automation developer</a> &amp; docent (klik naam voor bio, <strong>in</strong> voor LinkedIn)</span>
+          <a href="${withBase("/team")}" data-link style="color:#ffffff; text-decoration:underline;">Alle bio's overzicht &rarr;</a>
         </div>
         <div class="team-list">${teamHtml}</div>
       </div>

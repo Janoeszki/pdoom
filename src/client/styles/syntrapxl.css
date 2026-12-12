@@ -1937,46 +1937,68 @@ th {
 .team-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px 12px;
   align-items: center;
 }
 
-.team-link {
+.team-chip {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.team-chip:hover {
+  border-color: rgba(255, 53, 33, 0.55);
+}
+
+.team-chip.docent {
+  background: rgba(255, 53, 33, 0.18);
+  border-color: rgba(255, 53, 33, 0.45);
+}
+
+.team-bio-link {
   color: var(--color-tertiary);
   text-decoration: none;
   font-size: 13.5px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
+  padding: 5px 10px 5px 12px;
   transition: color 0.15s ease, background 0.15s ease;
 }
 
-.team-link:hover {
+.team-chip.docent .team-bio-link {
   color: var(--color-basic-1);
-  background: rgba(255, 53, 33, 0.22);
+  font-weight: 700;
 }
 
-.team-in {
+.team-bio-link:hover {
+  color: var(--color-basic-1);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.team-in-link {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--color-basic-1);
-  background: rgba(255, 255, 255, 0.14);
-  padding: 1px 5px;
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 5px 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.team-link.docent {
-  color: var(--color-basic-1);
-  background: rgba(255, 53, 33, 0.2);
-  font-weight: 700;
-}
-
-.team-link.docent:hover {
+.team-in-link:hover {
   background: var(--color-accent-1);
+  color: var(--color-basic-1);
 }
 
 .team-role {
@@ -1987,6 +2009,119 @@ th {
   color: var(--color-basic-1);
   padding: 1px 6px;
   border-radius: 999px;
+}
+
+/* Team Overview & Bio Pages */
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
+}
+
+.team-card {
+  background: var(--color-basic-1);
+  border: 1px solid var(--color-basic-6);
+  border-radius: 24px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-shade1);
+}
+
+.team-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.bio-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  color: var(--color-basic-1);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  letter-spacing: 0.03em;
+}
+
+.bio-avatar-lg {
+  width: 88px;
+  height: 88px;
+  border-radius: 26px;
+  font-size: 36px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+}
+
+.team-card-in {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-basic-3);
+  background: var(--color-gray-light);
+  border: 1px solid var(--color-basic-6);
+  border-radius: 8px;
+  padding: 3px 7px;
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.team-card-in:hover {
+  background: var(--color-accent-1);
+  border-color: var(--color-accent-1);
+  color: var(--color-basic-1);
+}
+
+.team-card-actions {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-basic-7);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bio-hero {
+  background: var(--color-basic-3);
+  color: var(--color-basic-1);
+  border-radius: 36px;
+  padding: 34px 36px;
+  box-shadow: var(--shadow-shade2);
+}
+
+.bio-hero-inner {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.bio-in-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.18);
+  padding: 1px 6px;
+  border-radius: 5px;
+  display: inline-block;
+}
+
+.btn-pill-outline .bio-in-badge {
+  background: var(--color-basic-3);
+  color: var(--color-basic-1);
+}
+
+@media (max-width: 640px) {
+  .bio-hero {
+    padding: 24px 20px;
+    border-radius: 26px;
+  }
 }
 
 .footer-disclaimer {
