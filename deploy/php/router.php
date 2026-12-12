@@ -422,6 +422,7 @@ function pdoom_handle_request(array $config, string $logicalPath, string $method
                     'groups' => pdoom_list_groups($db),
                     'liveState' => pdoom_compute_live_state($db, 'algemeen'),
                     'providers' => [
+                        'openrouter' => $config['openrouterApiKey'] !== '',
                         'gemini' => $config['geminiApiKey'] !== '',
                         'openai' => $config['openaiApiKey'] !== '',
                         'anthropic' => $config['anthropicApiKey'] !== '',

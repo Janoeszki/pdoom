@@ -233,11 +233,22 @@ function pdoom_simulate_three_runs(array $articles, string $theme): array
     return $runs;
 }
 
+function pdoom_parse_llm_json(string $rawText): ?array
+{
+    $trimmed = trim($rawText);
+    $unfenced = preg_replace('/^```(?:json)?\s*/i', '', $trimmed) ?? $trimmed;
+    $unfenced = preg_replace('/\s*```$/i', '', $unfenced) ?? $unfenced;
+    $decoded = json_decode(trim($unfenced), true);
+    return is_array($decoded) ? $decoded : null;
+}
+
 function pdoom_run_llm_three_runs(array $config, array $articles, string $theme, ?string $preferredProvider = null): array
 {
     $provider = $preferredProvider ?: '';
     if ($provider === '') {
-        if ($config['geminiApiKey'] !== '') {
+        if ($config['openrouterApiKey'] !== '') {
+            $provider = 'openrouter';
+        } elseif ($config['geminiApiKey'] !== '') {
             $provider = 'gemini';
         } elseif ($config['openaiApiKey'] !== '') {
             $provider = 'openai';
@@ -263,10 +274,40 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
 
     $runs = [];
     $modelUsed = 'pdoom-simulator-v1';
+    $totalCost = 0.0;
     for ($i = 0; $i < 3; $i++) {
         $parsed = null;
-        if ($provider === 'gemini' && $config['geminiApiKey'] !== '') {
+        if ($provider === 'openrouter' && $config['openrouterApiKey'] !== '') {
+            $modelUsed = $config['openrouterModel'] !== '' ? $config['openrouterModel'] : 'google/gemini-2.5-flash';
+            $resp = pdoom_http_post_json(
+                'https://openrouter.ai/api/v1/chat/completions',
+                [
+                    'Authorization: Bearer ' . $config['openrouterApiKey'],
+                    'HTTP-Referer: https://assurio.be/pdoom',
+                    'X-Title: p-doom.be (SyntraPXL)',
+                ],
+                [
+                    'model' => $modelUsed,
+                    'temperature' => 0.2,
+                    'response_format' => ['type' => 'json_object'],
+                    'messages' => [
+                        ['role' => 'system', 'content' => 'Je bent een analytisch classificatiemodel voor p-doom.be. Antwoord uitsluitend met een geldig JSON-object in het Nederlands.'],
+                        ['role' => 'user', 'content' => $prompt],
+                    ],
+                ]
+            );
+            if (isset($resp['usage']['cost']) && is_numeric($resp['usage']['cost'])) {
+                $totalCost += (float) $resp['usage']['cost'];
+            } else {
+                $totalCost += 0.0008;
+            }
+            $txt = $resp['choices'][0]['message']['content'] ?? null;
+            if (is_string($txt)) {
+                $parsed = pdoom_parse_llm_json($txt);
+            }
+        } elseif ($provider === 'gemini' && $config['geminiApiKey'] !== '') {
             $modelUsed = 'gemini-2.5-flash';
+            $totalCost += 0.0008;
             $resp = pdoom_http_post_json(
                 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . urlencode($config['geminiApiKey']),
                 [],
@@ -277,10 +318,11 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
             );
             $txt = $resp['candidates'][0]['content']['parts'][0]['text'] ?? null;
             if (is_string($txt)) {
-                $parsed = json_decode($txt, true);
+                $parsed = pdoom_parse_llm_json($txt);
             }
         } elseif ($provider === 'openai' && $config['openaiApiKey'] !== '') {
             $modelUsed = 'gpt-4o-mini';
+            $totalCost += 0.0008;
             $resp = pdoom_http_post_json(
                 'https://api.openai.com/v1/chat/completions',
                 ['Authorization: Bearer ' . $config['openaiApiKey']],
@@ -293,10 +335,11 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
             );
             $txt = $resp['choices'][0]['message']['content'] ?? null;
             if (is_string($txt)) {
-                $parsed = json_decode($txt, true);
+                $parsed = pdoom_parse_llm_json($txt);
             }
         } elseif ($provider === 'anthropic' && $config['anthropicApiKey'] !== '') {
             $modelUsed = 'claude-3-5-haiku-latest';
+            $totalCost += 0.0008;
             $resp = pdoom_http_post_json(
                 'https://api.anthropic.com/v1/messages',
                 ['x-api-key: ' . $config['anthropicApiKey'], 'anthropic-version: 2023-06-01'],
@@ -309,7 +352,7 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
             );
             $txt = $resp['content'][0]['text'] ?? null;
             if (is_string($txt)) {
-                $parsed = json_decode($txt, true);
+                $parsed = pdoom_parse_llm_json($txt);
             }
         }
 
@@ -341,7 +384,7 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
     return [
         'provider' => $provider,
         'model' => $modelUsed,
-        'costUsd' => 0.0024,
+        'costUsd' => round($totalCost, 6),
         'fallbackReason' => null,
         'runs' => $runs,
     ];

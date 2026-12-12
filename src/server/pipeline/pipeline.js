@@ -736,9 +736,21 @@ function buildClusterPrompt(cluster) {
   return lines.join("\n");
 }
 
+function parseJsonFromLlmText(rawText) {
+  const trimmed = String(rawText || "").trim();
+  const unfenced = trimmed
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  return JSON.parse(unfenced);
+}
+
 function estimateTokenCostUsd(provider, inputTokens, outputTokens) {
   const inTok = Number(inputTokens) || 0;
   const outTok = Number(outputTokens) || 0;
+  if (provider === "openrouter") {
+    return (inTok * 0.15 + outTok * 0.60) / 1_000_000;
+  }
   if (provider === "gemini") {
     return (inTok * 0.15 + outTok * 0.60) / 1_000_000;
   }
@@ -820,7 +832,52 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
         data?.usageMetadata?.promptTokenCount,
         data?.usageMetadata?.candidatesTokenCount
       );
-      parsed = JSON.parse(rawText);
+      parsed = parseJsonFromLlmText(rawText);
+    } else if (provider === "openrouter") {
+      const openrouterModel = model || "google/gemini-2.5-flash";
+      const schemaGuide = `Antwoord uitsluitend met geldig JSON met exact deze velden: {"event_title":"string (max 120 tekens NL)","theme":"een van: ${THEME_IDS.join(", ")}","scores":{"gov":int(-2..2),"zoo":int(-2..2),"mier":int(-2..2),"doom":int(-2..2)},"rationale":"beknopte NL toelichting"}.`;
+      const body = {
+        model: openrouterModel,
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `Je bent een analytisch classificatiemodel voor p-doom.be. ${schemaGuide}`
+          },
+          {
+            role: "user",
+            content: `Onafhankelijke beoordelingsrun #${runIdx}.\n\n${promptText}`
+          }
+        ]
+      };
+
+      const res = await fetchWithTimeout("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "HTTP-Referer": "https://assurio.be/pdoom",
+          "X-Title": "p-doom.be (SyntraPXL)"
+        },
+        body: JSON.stringify(body)
+      }, options.fetchImpl);
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`OpenRouter API fout (${res.status}): ${errText.slice(0, 200)}`);
+      }
+      const data = await res.json();
+      const rawCost = Number(data?.usage?.cost);
+      costUsd = Number.isFinite(rawCost) && rawCost >= 0
+        ? rawCost
+        : estimateTokenCostUsd(
+          "openrouter",
+          data?.usage?.prompt_tokens,
+          data?.usage?.completion_tokens
+        );
+      const rawText = data?.choices?.[0]?.message?.content || "";
+      parsed = parseJsonFromLlmText(rawText);
     } else if (provider === "anthropic") {
       const anthropicModel = model || "claude-3-5-haiku-latest";
       const body = {
@@ -941,10 +998,15 @@ export function resolveLlmExecution(p = {}) {
     ? p.provider.trim().toLowerCase()
     : (typeof p.mode === "string" ? p.mode.trim().toLowerCase() : "auto");
 
+  const openrouterKey = typeof p.openrouterApiKey === "string" ? p.openrouterApiKey.trim() : "";
   const geminiKey = typeof p.geminiApiKey === "string" ? p.geminiApiKey.trim() : "";
   const openaiKey = typeof p.openaiApiKey === "string" ? p.openaiApiKey.trim() : "";
   const anthropicKey = typeof p.anthropicApiKey === "string" ? p.anthropicApiKey.trim() : "";
   const genericKey = typeof p.apiKey === "string" ? p.apiKey.trim() : "";
+
+  const openrouterModel = (typeof p.openrouterModel === "string" && p.openrouterModel.trim()) ||
+    (requestedRaw === "openrouter" && p.model ? String(p.model).trim() : "") ||
+    "google/gemini-2.5-flash";
 
   const geminiModel = (typeof p.geminiModel === "string" && p.geminiModel.trim()) ||
     (requestedRaw === "gemini" && p.model ? String(p.model).trim() : "") ||
@@ -962,6 +1024,17 @@ export function resolveLlmExecution(p = {}) {
       model: "local-deterministic-v1",
       apiKey: "",
       fallbackReason: null
+    };
+  }
+
+  if (requestedRaw === "openrouter") {
+    const key = openrouterKey || genericKey;
+    if (key) return { provider: "openrouter", model: openrouterModel, apiKey: key, fallbackReason: null };
+    return {
+      provider: "simulator",
+      model: "local-deterministic-v1",
+      apiKey: "",
+      fallbackReason: "OPENROUTER_API_KEY ontbreekt; simulator-fallback actief"
     };
   }
 
@@ -998,7 +1071,8 @@ export function resolveLlmExecution(p = {}) {
     };
   }
 
-  // Auto / live priority: Gemini -> OpenAI -> Anthropic -> Simulator
+  // Auto / live priority: OpenRouter -> Gemini -> OpenAI -> Anthropic -> Simulator
+  if (openrouterKey) return { provider: "openrouter", model: openrouterModel, apiKey: openrouterKey, fallbackReason: null };
   if (geminiKey) return { provider: "gemini", model: geminiModel, apiKey: geminiKey, fallbackReason: null };
   if (openaiKey) return { provider: "openai", model: openaiModel, apiKey: openaiKey, fallbackReason: null };
   if (anthropicKey) return { provider: "anthropic", model: anthropicModel, apiKey: anthropicKey, fallbackReason: null };
@@ -1007,7 +1081,7 @@ export function resolveLlmExecution(p = {}) {
     provider: "simulator",
     model: "local-deterministic-v1",
     apiKey: "",
-    fallbackReason: "Geen Gemini, OpenAI of Anthropic API-key geconfigureerd"
+    fallbackReason: "Geen OpenRouter, Gemini, OpenAI of Anthropic API-key geconfigureerd"
   };
 }
 
@@ -1246,6 +1320,8 @@ export async function runAndPersistPipeline(db, config = {}, options = {}) {
       const execPreview = resolveLlmExecution({
         provider: effectiveProvider,
         model: options.model,
+        openrouterApiKey: config.openrouterApiKey,
+        openrouterModel: config.openrouterModel,
         geminiApiKey: config.geminiApiKey,
         openaiApiKey: config.openaiApiKey,
         anthropicApiKey: config.anthropicApiKey
@@ -1293,6 +1369,8 @@ export async function runAndPersistPipeline(db, config = {}, options = {}) {
       existingEvents,
       provider: effectiveProvider,
       model: options.model,
+      openrouterApiKey: config.openrouterApiKey,
+      openrouterModel: config.openrouterModel,
       geminiApiKey: config.geminiApiKey,
       openaiApiKey: config.openaiApiKey,
       anthropicApiKey: config.anthropicApiKey,

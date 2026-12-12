@@ -281,7 +281,7 @@ export async function renderAdminPage(mainEl) {
           <h2 class="display" style="font-size:28px; margin:4px 0 8px;">Haal live nieuws op</h2>
           <p style="font-size:13.5px; color:var(--color-basic-5); margin:0 0 14px;">
             Haal recente artikelen op via Google News RSS, arXiv cs.AI/cs.CY, Hacker News Algolia, The Guardian &amp; labs,
-            cluster binnen 72u en classificeer met 3 onafhankelijke runs. Zonder API-sleutel wordt automatisch de deterministische simulator gebruikt.
+            cluster binnen 72u en classificeer met 3 onafhankelijke runs (OpenRouter, Gemini, OpenAI of Anthropic). Zonder API-sleutel wordt automatisch de deterministische simulator gebruikt.
           </p>
 
           <form id="adminRunPipelineForm" style="display:grid; grid-template-columns:180px 1fr 120px auto; gap:10px; align-items:end;">
@@ -289,6 +289,7 @@ export async function renderAdminPage(mainEl) {
               <label for="plProvider" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">LLM Provider</label>
               <select id="plProvider" class="pill-select">
                 <option value="auto">Auto (Env sleutels)</option>
+                <option value="openrouter">OpenRouter</option>
                 <option value="gemini">Gemini</option>
                 <option value="openai">OpenAI</option>
                 <option value="anthropic">Anthropic</option>

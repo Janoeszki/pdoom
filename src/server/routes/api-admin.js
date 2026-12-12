@@ -142,6 +142,7 @@ export function createAdminRouter({ db, config, searchService }) {
       groups: listGroups(db),
       liveState: computeLiveState(db, "algemeen"),
       providers: {
+        openrouter: Boolean(config.openrouterApiKey),
         gemini: Boolean(config.geminiApiKey),
         openai: Boolean(config.openaiApiKey),
         anthropic: Boolean(config.anthropicApiKey)
@@ -155,6 +156,7 @@ export function createAdminRouter({ db, config, searchService }) {
       articles: Array.isArray(body.articles) ? body.articles : undefined,
       themeQuery: typeof body.themeQuery === "string" ? body.themeQuery : undefined,
       provider: typeof body.provider === "string" && body.provider !== "auto" ? body.provider : undefined,
+      model: typeof body.model === "string" && body.model.trim() ? body.model.trim() : undefined,
       trigger: "manual",
       limit: Number.isFinite(Number(body.limit)) && Number(body.limit) > 0 ? Number(body.limit) : 6,
       usePresetFallback: body.usePresetFallback === true

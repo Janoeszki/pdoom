@@ -279,3 +279,58 @@ test("createSearchService hybrid FTS5 + vector search handles exact keywords, se
     db.close();
   }
 });
+
+test("runAndPersistPipeline supports OpenRouter 3-run classification with cost tracking", async () => {
+  const db = openDatabase(":memory:");
+  try {
+    seedDatabase(db);
+    const seenCalls = [];
+    const mockFetch = async (url, init) => {
+      seenCalls.push({ url, headers: init?.headers || {}, body: JSON.parse(init?.body || "{}") });
+      const payload = {
+        event_title: "OpenRouter test: AI-audit verplichting",
+        theme: "policies",
+        scores: { gov: 2, zoo: -1, mier: 0, doom: -1 },
+        rationale: "Verplichte audit verhoogt governance-rem."
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: "```json\n" + JSON.stringify(payload) + "\n```" } }],
+          usage: { prompt_tokens: 200, completion_tokens: 80, cost: 0.0005 }
+        })
+      };
+    };
+
+    const res = await runAndPersistPipeline(
+      db,
+      { openrouterApiKey: "sk-or-test-key", openrouterModel: "google/gemini-2.5-flash" },
+      {
+        provider: "auto",
+        trigger: "test_openrouter",
+        fetchImpl: mockFetch,
+        articles: [
+          {
+            title: "EU verplicht externe AI-audits",
+            url: "https://europa.eu/ai-audit-openrouter-test",
+            source_category: "official_policy",
+            published_at: "2026-12-12T08:00:00Z",
+            summary: "Nieuwe auditverplichting voor systeemrisicomodellen."
+          }
+        ]
+      }
+    );
+
+    assert.equal(res.provider, "openrouter");
+    assert.equal(res.model, "google/gemini-2.5-flash");
+    assert.equal(res.events_created, 1);
+    assert.equal(seenCalls.length, 3);
+    assert.equal(seenCalls[0].url, "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(seenCalls[0].headers["HTTP-Referer"], "https://assurio.be/pdoom");
+    assert.equal(seenCalls[0].headers["X-Title"], "p-doom.be (SyntraPXL)");
+    assert.ok(Math.abs(res.total_cost_usd - 0.0015) < 1e-9);
+  } finally {
+    db.close();
+  }
+});

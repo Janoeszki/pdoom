@@ -60,6 +60,8 @@ export function loadConfig(overrides = {}) {
     dbPath: overrides.dbPath ?? (env.DB_PATH || "./data/pdoom.sqlite"),
     adminPassword: overrides.adminPassword ?? (env.ADMIN_PASSWORD || "syntrapxl-admin"),
     sessionSecret: overrides.sessionSecret ?? (env.SESSION_SECRET || "change-me-in-production"),
+    openrouterApiKey: overrides.openrouterApiKey ?? (env.OPENROUTER_API_KEY || ""),
+    openrouterModel: overrides.openrouterModel ?? (env.OPENROUTER_MODEL || "google/gemini-2.5-flash"),
     geminiApiKey: overrides.geminiApiKey ?? (env.GEMINI_API_KEY || ""),
     openaiApiKey: overrides.openaiApiKey ?? (env.OPENAI_API_KEY || ""),
     anthropicApiKey: overrides.anthropicApiKey ?? (env.ANTHROPIC_API_KEY || ""),
