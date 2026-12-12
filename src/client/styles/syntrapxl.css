@@ -571,105 +571,120 @@ a {
   display: block;
 }
 
-/* ---------- Live Kompas-SVG Card inside .hero-main ---------- */
+/* ---------- Editorial Divergence Strip inside .hero-main ---------- */
 .vote-purpose-card {
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 22px;
-  padding: 16px 18px;
-  display: grid;
-  grid-template-columns: 168px 1fr;
-  gap: 18px;
-  align-items: center;
-}
-
-@media (max-width: 640px) {
-  .vote-purpose-card {
-    grid-template-columns: 1fr;
-  }
-}
-
-.compass-wrap {
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 16px 0 2px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-.compass-svg {
-  width: 168px;
-  height: auto;
-  display: block;
-  overflow: visible;
-}
-
-.compass-model-group,
-.compass-needle-group {
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: 90px 92px;
-}
-
-.compass-legend {
-  display: flex;
   gap: 10px;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--color-tertiary);
-  margin-top: 2px;
-  white-space: nowrap;
-}
-
-.compass-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .purpose-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
 }
 
 .purpose-kicker {
+  font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--color-hover);
+  color: var(--color-tertiary);
 }
 
 .purpose-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
-  color: #E5E7EB;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #D0D3D8;
   white-space: nowrap;
 }
 
-.purpose-status.voted {
-  background: rgba(0, 155, 72, 0.24);
-  color: #6EE7B7;
+.purpose-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
 }
 
-.purpose-title {
-  font-size: 15.5px;
-  font-weight: 900;
+.compass-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.compass-readout-left {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.compass-readout-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: #D0D3D8;
+}
+
+.compass-readout-item strong {
+  font-size: 15px;
+  font-weight: 700;
   color: var(--color-basic-1);
-  line-height: 1.25;
-  margin: 0 0 6px;
+}
+
+.compass-readout-lbl {
+  color: var(--color-tertiary);
+}
+
+.compass-swatch-line {
+  width: 2px;
+  height: 12px;
+  background: #FFFFFF;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.compass-swatch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #FF3521;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.compass-scale-unit {
+  font-size: 10.5px;
+  color: #8C95A6;
+}
+
+.compass-svg {
+  width: 100%;
+  height: 36px;
+  display: block;
+  overflow: visible;
+}
+
+.compass-model-marker,
+.compass-volk-marker {
+  transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .purpose-body {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--color-tertiary);
   line-height: 1.5;
   margin: 0;

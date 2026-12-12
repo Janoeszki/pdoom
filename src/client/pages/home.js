@@ -268,7 +268,7 @@ export async function renderHomePage(mainEl, { navigate, appState, query }) {
             </div>
           </div>
 
-          ${renderCompassCard({ newsDoomProb: cox.probs.doom, userJaPct: jaPct, hasVoted })}
+          ${renderCompassCard({ newsDoomProb: cox.probs.doom, userJaPct: jaPct, hasVoted, n0, totalVotes })}
 
           <div class="driver-strip">
             ${driverMeta.map((d) => `
@@ -688,7 +688,12 @@ export async function renderHomePage(mainEl, { navigate, appState, query }) {
   if (teaserMount) {
     try {
       teaserHandle = mountMotorkapTeaser(teaserMount, {
-        onOpenFull: () => navigate(`/motorkap?mode=${encodeURIComponent(activeMode)}&groep=${encodeURIComponent(activeGroup)}`),
+        onOpenFull: ({ focusSlug = "", hillSlug = "" } = {}) => {
+          const qs = new URLSearchParams({ mode: activeMode, groep: activeGroup });
+          if (focusSlug) qs.set("focus", focusSlug);
+          if (hillSlug) qs.set("hill", hillSlug);
+          navigate(`/motorkap?${qs.toString()}`);
+        },
         mode: activeMode,
         group: activeGroup
       });
