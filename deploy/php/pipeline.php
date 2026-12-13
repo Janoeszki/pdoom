@@ -328,8 +328,8 @@ function pdoom_parse_llm_json(string $rawText): ?array
 
 function pdoom_run_llm_three_runs(array $config, array $articles, string $theme, ?string $preferredProvider = null): array
 {
-    $provider = $preferredProvider ?: '';
-    if ($provider === '') {
+    $provider = strtolower(trim((string) ($preferredProvider ?? '')));
+    if ($provider === '' || $provider === 'auto') {
         if ($config['openrouterApiKey'] !== '') {
             $provider = 'openrouter';
         } elseif ($config['geminiApiKey'] !== '') {
@@ -445,6 +445,8 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
             }
             $consumeOpenRouterResponses(pdoom_http_post_json_multi_detailed($retryRequests, 25));
         }
+    } elseif ($provider === 'openrouter') {
+        $errors[] = 'Geen OPENROUTER_API_KEY geconfigureerd';
     } else {
         for ($i = 0; $i < 3; $i++) {
             $parsed = null;
