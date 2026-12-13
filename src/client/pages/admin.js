@@ -29,9 +29,16 @@ function fmtDate(iso) {
   });
 }
 
+function safeExternalUrl(url) {
+  const trimmed = String(url || "").trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+}
+
 export async function renderAdminPage(mainEl) {
   let destroyed = false;
-  let activeTab = "pipeline"; // pipeline | events | milestones | groups
+  let activeTab = "pipeline"; // pipeline | events | articles | milestones | groups
+  let eventsSort = "fetched"; // fetched | occurred
+  let articlesFilter = "";
   let overview = null;
   let lastPipelineSummary = null;
 
@@ -267,6 +274,7 @@ export async function renderAdminPage(mainEl) {
     const runs = overview.pipeline_runs || overview.pipelineRuns || [];
     const sources = overview.sources || [];
     const events = overview.events || [];
+    const articles = overview.articles || [];
     const milestones = overview.milestones || [];
     const groups = overview.groups || [];
     const totalCost = overview.totalCostUsd ?? overview.total_cost_usd ?? 0;
@@ -384,20 +392,45 @@ export async function renderAdminPage(mainEl) {
         </div>
       `;
     } else if (activeTab === "events") {
+      const sortedEvents = [...events].sort((a, b) => {
+        const aTime = eventsSort === "fetched"
+          ? Date.parse(a.fetched_at || a.occurred_at || 0)
+          : Date.parse(a.occurred_at || 0);
+        const bTime = eventsSort === "fetched"
+          ? Date.parse(b.fetched_at || b.occurred_at || 0)
+          : Date.parse(b.occurred_at || 0);
+        const diff = (Number.isFinite(bTime) ? bTime : 0) - (Number.isFinite(aTime) ? aTime : 0);
+        return diff !== 0 ? diff : Number(b.id) - Number(a.id);
+      });
+
       tabBody = `
         <div class="white-card">
-          <div class="section-eyebrow">Audit &amp; Handmatige Correcties</div>
-          <h2 class="display" style="font-size:28px; margin:4px 0 12px;">Gebeurtenissen (${events.length})</h2>
+          <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:16px;">
+            <div>
+              <div class="section-eyebrow">Audit &amp; Handmatige Correcties</div>
+              <h2 class="display" style="font-size:28px; margin:4px 0 0;">Gebeurtenissen (${sortedEvents.length})</h2>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span style="font-size:12px; color:var(--color-basic-5); font-weight:700;">Sortering:</span>
+              <button type="button" class="chip-btn ${eventsSort === "fetched" ? "active" : ""}" data-events-sort="fetched">Nieuwst opgehaald</button>
+              <button type="button" class="chip-btn ${eventsSort === "occurred" ? "active" : ""}" data-events-sort="occurred">Publicatiedatum</button>
+            </div>
+          </div>
           <table>
             <thead>
               <tr><th>Gebeurtenis</th><th>Scores (G/Z/M/D)</th><th>Status</th><th>Actie</th></tr>
             </thead>
             <tbody>
-              ${events.map((ev) => `
+              ${sortedEvents.map((ev) => `
                 <tr>
                   <td>
                     <a href="${withBase("/gebeurtenis/" + encodeURIComponent(ev.slug))}" data-link style="font-weight:700;">${escapeHtml(ev.title_nl)}</a>
-                    <div class="mono" style="font-size:11.5px; color:var(--color-basic-5);">${escapeHtml(fmtDate(ev.occurred_at))} · Zekerheid ${Math.round(Number(ev.confidence || 0) * 100)}%</div>
+                    <div class="mono" style="font-size:11.5px; color:var(--color-basic-5); margin-top:2px;">
+                      Opgehaald: ${escapeHtml(fmtDate(ev.fetched_at))} · Pub: ${escapeHtml(fmtDate(ev.occurred_at))} · Zekerheid ${Math.round(Number(ev.confidence || 0) * 100)}%
+                    </div>
+                    <div class="mono" style="font-size:11px; color:var(--color-basic-5); margin-top:2px;">
+                      Model: ${escapeHtml(ev.model_id || "-")}${ev.is_live ? " · live" : " · seed"}
+                    </div>
                   </td>
                   <td class="mono">${ev.gov_score} / ${ev.zoo_score} / ${ev.mier_score} / ${ev.doom_score}</td>
                   <td>
@@ -411,6 +444,75 @@ export async function renderAdminPage(mainEl) {
                   </td>
                 </tr>
               `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (activeTab === "articles") {
+      const q = articlesFilter.trim().toLowerCase();
+      const filteredArticles = q
+        ? articles.filter((a) =>
+            [a.title, a.publisher, a.source_category, a.event_title_nl, a.event_model_id, a.canonical_url]
+              .some((v) => String(v || "").toLowerCase().includes(q))
+          )
+        : articles;
+
+      tabBody = `
+        <div class="white-card">
+          <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:16px;">
+            <div>
+              <div class="section-eyebrow">Bronartikelen &amp; Dedup-archief</div>
+              <h2 class="display" style="font-size:28px; margin:4px 0 0;">Opgehaalde Artikelen (${filteredArticles.length}/${articles.length})</h2>
+            </div>
+            <div style="min-width:260px; flex:1; max-width:380px;">
+              <input id="adminArticlesFilter" class="input-pill" type="search" value="${escapeHtml(articlesFilter)}" placeholder="Filter op titel, uitgever, tier of gebeurtenis..." />
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Artikel &amp; Bron</th><th>Brontier</th><th>Gekoppelde gebeurtenis</th><th>Opgehaald / Gepubliceerd</th></tr>
+            </thead>
+            <tbody>
+              ${filteredArticles.length === 0
+                ? `<tr><td colspan="4" style="color:var(--color-intro-label);">Geen artikelen gevonden voor deze filter.</td></tr>`
+                : filteredArticles.map((a) => {
+                  const extUrl = safeExternalUrl(a.canonical_url);
+                  let urlLabel = a.canonical_url || "";
+                  try {
+                    if (extUrl) {
+                      const u = new URL(extUrl);
+                      urlLabel = u.hostname.replace(/^www\./, "") + (u.pathname.length > 36 ? u.pathname.slice(0, 36) + "..." : u.pathname);
+                    }
+                  } catch {
+                    urlLabel = String(a.canonical_url || "").slice(0, 56);
+                  }
+                  return `
+                    <tr>
+                      <td>
+                        ${extUrl
+                          ? `<a href="${escapeHtml(extUrl)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;">${escapeHtml(a.title)}</a>`
+                          : `<strong>${escapeHtml(a.title)}</strong>`
+                        }
+                        <div class="mono" style="font-size:11px; color:var(--color-basic-5); margin-top:2px;">
+                          ${escapeHtml(a.publisher || "-")} · ${escapeHtml(urlLabel)}
+                        </div>
+                      </td>
+                      <td class="mono" style="font-size:12px;">${escapeHtml(a.source_category || "-")}</td>
+                      <td>
+                        ${a.event_slug
+                          ? `<a href="${withBase("/gebeurtenis/" + encodeURIComponent(a.event_slug))}" data-link style="font-weight:600;">${escapeHtml(a.event_title_nl || a.event_slug)}</a>
+                             <div class="mono" style="font-size:11px; color:var(--color-basic-5); margin-top:2px;">${escapeHtml(a.event_model_id || "-")}</div>`
+                          : `<span style="color:var(--color-basic-5);">Niet gekoppeld</span>`
+                        }
+                      </td>
+                      <td class="mono" style="font-size:11.5px;">
+                        <div><strong>Opgehaald:</strong> ${escapeHtml(fmtDate(a.fetched_at))}</div>
+                        <div style="color:var(--color-basic-5); margin-top:2px;">Pub: ${escapeHtml(fmtDate(a.published_at))}</div>
+                      </td>
+                    </tr>
+                  `;
+                }).join("")
+              }
             </tbody>
           </table>
         </div>
@@ -531,6 +633,7 @@ export async function renderAdminPage(mainEl) {
       <div class="admin-tabs">
         <button type="button" class="chip-btn ${activeTab === "pipeline" ? "active" : ""}" data-adm-tab="pipeline">Pipeline &amp; Bronnen</button>
         <button type="button" class="chip-btn ${activeTab === "events" ? "active" : ""}" data-adm-tab="events">Gebeurtenissen (Override)</button>
+        <button type="button" class="chip-btn ${activeTab === "articles" ? "active" : ""}" data-adm-tab="articles">Artikelen (${counts.articles ?? articles.length})</button>
         <button type="button" class="chip-btn ${activeTab === "milestones" ? "active" : ""}" data-adm-tab="milestones">Mijlpalen (Laag 1)</button>
         <button type="button" class="chip-btn ${activeTab === "groups" ? "active" : ""}" data-adm-tab="groups">Stemgroepen &amp; QR</button>
       </div>
@@ -577,7 +680,25 @@ export async function renderAdminPage(mainEl) {
       }
     });
 
-    // Event overrides
+    // Event sort & overrides
+    document.querySelectorAll("[data-events-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        eventsSort = btn.getAttribute("data-events-sort") || "fetched";
+        renderDashboard();
+      });
+    });
+
+    document.getElementById("adminArticlesFilter")?.addEventListener("input", (e) => {
+      articlesFilter = e.target.value;
+      const pos = e.target.selectionStart ?? articlesFilter.length;
+      renderDashboard();
+      const inputEl = document.getElementById("adminArticlesFilter");
+      if (inputEl) {
+        inputEl.focus();
+        inputEl.setSelectionRange(pos, pos);
+      }
+    });
+
     document.querySelectorAll("[data-admin-override]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = Number(btn.getAttribute("data-admin-override"));

@@ -411,6 +411,17 @@ function pdoom_handle_request(array $config, string $logicalPath, string $method
                     ORDER BY m.occurred_on DESC, m.id DESC
                 ')->fetchAll();
 
+                $articles = $db->query('
+                    SELECT a.id, a.event_id, a.canonical_url, a.title, a.publisher,
+                           a.source_category, a.summary, a.filter_status, a.published_at,
+                           e.slug AS event_slug, e.title_nl AS event_title_nl,
+                           e.fetched_at AS fetched_at, e.model_id AS event_model_id, e.is_live AS event_is_live
+                    FROM articles a
+                    LEFT JOIN events e ON e.id = a.event_id
+                    ORDER BY COALESCE(e.fetched_at, a.published_at) DESC, a.id DESC
+                    LIMIT 150
+                ')->fetchAll();
+
                 $lastDailyRun = $db->query("SELECT started_at FROM pipeline_runs WHERE run_type = 'daily' ORDER BY id DESC LIMIT 1")->fetchColumn();
 
                 pdoom_json([
@@ -425,6 +436,7 @@ function pdoom_handle_request(array $config, string $logicalPath, string $method
                         'nextScheduledNote' => 'Dagelijks 04:30 CET via cron',
                     ],
                     'events' => $events,
+                    'articles' => $articles,
                     'milestones' => $milestones,
                     'groups' => pdoom_list_groups($db),
                     'liveState' => pdoom_compute_live_state($db, 'algemeen'),

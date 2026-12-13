@@ -131,6 +131,18 @@ export function createAdminRouter({ db, config, searchService }) {
       ORDER BY m.occurred_on DESC, m.id DESC
     `).all();
 
+    const articles = db.prepare(`
+      SELECT
+        a.id, a.event_id, a.canonical_url, a.title, a.publisher,
+        a.source_category, a.summary, a.filter_status, a.published_at,
+        e.slug AS event_slug, e.title_nl AS event_title_nl,
+        e.fetched_at AS fetched_at, e.model_id AS event_model_id, e.is_live AS event_is_live
+      FROM articles a
+      LEFT JOIN events e ON e.id = a.event_id
+      ORDER BY COALESCE(e.fetched_at, a.published_at) DESC, a.id DESC
+      LIMIT 150
+    `).all();
+
     res.json({
       counts,
       totalLlmCostUsd,
@@ -138,6 +150,7 @@ export function createAdminRouter({ db, config, searchService }) {
       sources,
       schedulerStatus: getSchedulerStatus(),
       events,
+      articles,
       milestones,
       groups: listGroups(db),
       liveState: computeLiveState(db, "algemeen"),

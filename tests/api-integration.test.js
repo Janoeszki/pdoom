@@ -203,6 +203,13 @@ test("p-doom.be HTTP API, Voting, Open Graph Share, and Admin integration suite"
       Cookie: sessionCookie
     };
 
+    // 2.5 Authenticated overview includes sorted articles joined with event metadata
+    const overviewRes = await requestJson("/api/v1/admin/overview", { headers: authHeaders });
+    assert.equal(overviewRes.res.status, 200);
+    assert.ok(Array.isArray(overviewRes.data.articles) && overviewRes.data.articles.length > 0);
+    assert.ok(overviewRes.data.articles[0].canonical_url);
+    assert.ok(overviewRes.data.articles[0].event_slug);
+
     // 3. Milestones POST + DELETE
     const createdMs = await requestJson("/api/v1/admin/milestones", {
       method: "POST",
