@@ -411,12 +411,19 @@ function pdoom_handle_request(array $config, string $logicalPath, string $method
                     ORDER BY m.occurred_on DESC, m.id DESC
                 ')->fetchAll();
 
+                $lastDailyRun = $db->query("SELECT started_at FROM pipeline_runs WHERE run_type = 'daily' ORDER BY id DESC LIMIT 1")->fetchColumn();
+
                 pdoom_json([
                     'counts' => $counts,
                     'totalLlmCostUsd' => $totalCost,
                     'pipeline_runs' => $runs,
                     'sources' => $sources,
-                    'schedulerStatus' => ['enabled' => true, 'running' => false, 'nextScheduledNote' => 'Dagelijks 04:30 CET via cron'],
+                    'schedulerStatus' => [
+                        'enabled' => true,
+                        'running' => false,
+                        'lastRunAt' => $lastDailyRun ? (string) $lastDailyRun : null,
+                        'nextScheduledNote' => 'Dagelijks 04:30 CET via cron',
+                    ],
                     'events' => $events,
                     'milestones' => $milestones,
                     'groups' => pdoom_list_groups($db),

@@ -843,12 +843,12 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
       );
       parsed = parseJsonFromLlmText(rawText);
     } else if (provider === "openrouter") {
-      const openrouterModel = model || "openrouter/free";
+      const openrouterModel = model || "nvidia/nemotron-3.5-lightning:free";
       const isFreeModel = openrouterModel === "openrouter/free" || openrouterModel.endsWith(":free");
       const schemaGuide = `Antwoord uitsluitend met een geldig JSON-object (geen extra tekst of markdown) met exact deze velden: {"event_title":"string (max 120 tekens NL)","theme":"een van: ${THEME_IDS.join(", ")}","scores":{"gov":0,"zoo":0,"mier":0,"doom":0},"rationale":"beknopte NL toelichting"}. Gebruik gehele getallen van -2 tot 2 voor scores.`;
       const body = {
-        model: openrouterModel,
         temperature: 0.2,
+        max_tokens: 500,
         messages: [
           {
             role: "system",
@@ -860,7 +860,15 @@ export async function runLiveLlmThreeRuns(cluster, options = {}) {
           }
         ]
       };
-      if (!isFreeModel) {
+      if (isFreeModel) {
+        body.models = [...new Set([
+          openrouterModel,
+          "nvidia/nemotron-3.5-super-vl:free",
+          "openrouter/free"
+        ])].slice(0, 3);
+        body.reasoning = { enabled: false };
+      } else {
+        body.model = openrouterModel;
         body.response_format = { type: "json_object" };
       }
 

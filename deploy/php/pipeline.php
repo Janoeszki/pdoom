@@ -102,7 +102,7 @@ function pdoom_http_post_json(string $url, array $headers, array $payload, int $
     return is_array($decoded) ? $decoded : null;
 }
 
-function pdoom_http_post_json_multi(array $requests, int $timeoutSec = 25): array
+function pdoom_http_post_json_multi_detailed(array $requests, int $timeoutSec = 25): array
 {
     if (!function_exists('curl_multi_init') || !$requests) {
         return [];
@@ -134,17 +134,44 @@ function pdoom_http_post_json_multi(array $requests, int $timeoutSec = 25): arra
     foreach ($handles as $idx => $ch) {
         $raw = curl_multi_getcontent($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
         curl_multi_remove_handle($mh, $ch);
         curl_close($ch);
-        if (is_string($raw) && $code >= 200 && $code < 300) {
-            $decoded = json_decode($raw, true);
-            $results[$idx] = is_array($decoded) ? $decoded : null;
-        } else {
-            $results[$idx] = null;
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        if (is_array($decoded) && $code >= 200 && $code < 300) {
+            $results[$idx] = [
+                'ok' => true,
+                'status' => $code,
+                'data' => $decoded,
+                'error' => null,
+            ];
+            continue;
         }
+        $apiErr = is_array($decoded) && !empty($decoded['error']['message'])
+            ? (string) $decoded['error']['message']
+            : null;
+        $errMsg = $curlErr !== ''
+            ? $curlErr
+            : ($apiErr !== null ? "HTTP {$code}: {$apiErr}" : ($code > 0 ? "HTTP {$code}" : 'Geen geldig JSON-antwoord'));
+        $results[$idx] = [
+            'ok' => false,
+            'status' => $code,
+            'data' => null,
+            'error' => mb_substr($errMsg, 0, 140, 'UTF-8'),
+        ];
     }
     curl_multi_close($mh);
     return $results;
+}
+
+function pdoom_http_post_json_multi(array $requests, int $timeoutSec = 25): array
+{
+    $detailed = pdoom_http_post_json_multi_detailed($requests, $timeoutSec);
+    $out = [];
+    foreach ($detailed as $idx => $entry) {
+        $out[$idx] = $entry['ok'] ? $entry['data'] : null;
+    }
+    return $out;
 }
 
 function pdoom_fetch_live_articles(int $limit = 6, string $themeQuery = ''): array
@@ -330,26 +357,30 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
         . json_encode(array_map(static fn($a) => ['title' => $a['title'], 'publisher' => $a['publisher'] ?? '', 'summary' => $a['summary'] ?? ''], $articles), JSON_UNESCAPED_UNICODE);
 
     $runs = [];
+    $errors = [];
     $modelUsed = 'pdoom-simulator-v1';
     $totalCost = 0.0;
 
     if ($provider === 'openrouter' && $config['openrouterApiKey'] !== '') {
-        $modelUsed = $config['openrouterModel'] !== '' ? $config['openrouterModel'] : 'openrouter/free';
+        $modelUsed = $config['openrouterModel'] !== '' ? $config['openrouterModel'] : 'nvidia/nemotron-3.5-lightning:free';
         $isFreeModel = $modelUsed === 'openrouter/free' || str_ends_with($modelUsed, ':free');
-        $requests = [];
-        for ($i = 1; $i <= 3; $i++) {
+        $buildOpenRouterRequest = static function (int $runIdx, array $freeChain) use ($config, $modelUsed, $isFreeModel, $prompt): array {
             $payload = [
-                'model' => $modelUsed,
                 'temperature' => 0.2,
+                'max_tokens' => 500,
                 'messages' => [
                     ['role' => 'system', 'content' => 'Je bent een analytisch classificatiemodel voor p-doom.be. Antwoord uitsluitend met een geldig JSON-object in het Nederlands met velden event_title, theme, scores (gov, zoo, mier, doom in -2..2) en rationale.'],
-                    ['role' => 'user', 'content' => "Onafhankelijke beoordelingsrun #{$i}.\n\n{$prompt}"],
+                    ['role' => 'user', 'content' => "Onafhankelijke beoordelingsrun #{$runIdx}.\n\n{$prompt}"],
                 ],
             ];
-            if (!$isFreeModel) {
+            if ($isFreeModel) {
+                $payload['models'] = array_slice(array_values(array_unique($freeChain)), 0, 3);
+                $payload['reasoning'] = ['enabled' => false];
+            } else {
+                $payload['model'] = $modelUsed;
                 $payload['response_format'] = ['type' => 'json_object'];
             }
-            $requests[$i] = [
+            return [
                 'url' => 'https://openrouter.ai/api/v1/chat/completions',
                 'headers' => [
                     'Authorization: Bearer ' . $config['openrouterApiKey'],
@@ -358,36 +389,61 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
                 ],
                 'payload' => $payload,
             ];
-        }
+        };
 
-        $responses = pdoom_http_post_json_multi($requests, 25);
-        foreach ($responses as $resp) {
-            if (!is_array($resp)) {
-                continue;
+        $consumeOpenRouterResponses = static function (array $responses) use (&$runs, &$errors, &$modelUsed, &$totalCost, $isFreeModel, $theme): void {
+            foreach ($responses as $entry) {
+                if (count($runs) >= 3) {
+                    break;
+                }
+                if (empty($entry['ok']) || !is_array($entry['data'])) {
+                    $errors[] = (string) ($entry['error'] ?? 'Onbekende OpenRouter-fout');
+                    continue;
+                }
+                $resp = $entry['data'];
+                if (!empty($resp['model']) && is_string($resp['model'])) {
+                    $modelUsed = $resp['model'];
+                }
+                if (isset($resp['usage']['cost']) && is_numeric($resp['usage']['cost'])) {
+                    $totalCost += (float) $resp['usage']['cost'];
+                } else {
+                    $totalCost += $isFreeModel ? 0.0 : 0.0008;
+                }
+                $txt = $resp['choices'][0]['message']['content'] ?? null;
+                $parsed = is_string($txt) ? pdoom_parse_llm_json($txt) : null;
+                if (is_array($parsed) && isset($parsed['scores']) && is_array($parsed['scores']) && !empty($parsed['event_title'])) {
+                    $runs[] = [
+                        'event_title' => mb_substr((string) $parsed['event_title'], 0, 120, 'UTF-8'),
+                        'theme' => (string) ($parsed['theme'] ?? $theme),
+                        'scores' => [
+                            'gov' => max(-2, min(2, (int) ($parsed['scores']['gov'] ?? 0))),
+                            'zoo' => max(-2, min(2, (int) ($parsed['scores']['zoo'] ?? 0))),
+                            'mier' => max(-2, min(2, (int) ($parsed['scores']['mier'] ?? 0))),
+                            'doom' => max(-2, min(2, (int) ($parsed['scores']['doom'] ?? 0))),
+                        ],
+                        'rationale' => (string) ($parsed['rationale'] ?? 'LLM-beoordeling afgerond.'),
+                    ];
+                } else {
+                    $errors[] = 'lege of ongeldige JSON';
+                }
             }
-            if (!empty($resp['model']) && is_string($resp['model'])) {
-                $modelUsed = $resp['model'];
+        };
+
+        $primaryFreeChain = [$modelUsed, 'nvidia/nemotron-3.5-super-vl:free', 'openrouter/free'];
+        $requests = [];
+        for ($i = 1; $i <= 3; $i++) {
+            $requests[$i] = $buildOpenRouterRequest($i, $primaryFreeChain);
+        }
+        $consumeOpenRouterResponses(pdoom_http_post_json_multi_detailed($requests, 25));
+
+        if ($isFreeModel && count($runs) < 3) {
+            $missing = 3 - count($runs);
+            $retryFreeChain = ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'openrouter/free'];
+            $retryRequests = [];
+            for ($j = 1; $j <= $missing; $j++) {
+                $retryRequests[$j] = $buildOpenRouterRequest(count($runs) + $j, $retryFreeChain);
             }
-            if (isset($resp['usage']['cost']) && is_numeric($resp['usage']['cost'])) {
-                $totalCost += (float) $resp['usage']['cost'];
-            } else {
-                $totalCost += $isFreeModel ? 0.0 : 0.0008;
-            }
-            $txt = $resp['choices'][0]['message']['content'] ?? null;
-            $parsed = is_string($txt) ? pdoom_parse_llm_json($txt) : null;
-            if (is_array($parsed) && isset($parsed['scores']) && is_array($parsed['scores']) && !empty($parsed['event_title'])) {
-                $runs[] = [
-                    'event_title' => mb_substr((string) $parsed['event_title'], 0, 120, 'UTF-8'),
-                    'theme' => (string) ($parsed['theme'] ?? $theme),
-                    'scores' => [
-                        'gov' => max(-2, min(2, (int) ($parsed['scores']['gov'] ?? 0))),
-                        'zoo' => max(-2, min(2, (int) ($parsed['scores']['zoo'] ?? 0))),
-                        'mier' => max(-2, min(2, (int) ($parsed['scores']['mier'] ?? 0))),
-                        'doom' => max(-2, min(2, (int) ($parsed['scores']['doom'] ?? 0))),
-                    ],
-                    'rationale' => (string) ($parsed['rationale'] ?? 'LLM-beoordeling afgerond.'),
-                ];
-            }
+            $consumeOpenRouterResponses(pdoom_http_post_json_multi_detailed($retryRequests, 25));
         }
     } else {
         for ($i = 0; $i < 3; $i++) {
@@ -460,11 +516,13 @@ function pdoom_run_llm_three_runs(array $config, array $articles, string $theme,
     }
 
     if (count($runs) < 3) {
+        $diag = $errors ? ': ' . implode(' | ', array_slice(array_values(array_unique($errors)), 0, 2)) : '';
+        $reason = 'Externe LLM-call onvolledig (' . count($runs) . '/3 geldig' . $diag . '); simulator-fallback gebruikt.';
         return [
             'provider' => 'simulator',
             'model' => 'pdoom-simulator-v1',
             'costUsd' => 0.0,
-            'fallbackReason' => 'Externe LLM-call onvolledig of niet beschikbaar; simulator-fallback gebruikt.',
+            'fallbackReason' => mb_substr($reason, 0, 260, 'UTF-8'),
             'runs' => pdoom_simulate_three_runs($articles, $theme),
         ];
     }

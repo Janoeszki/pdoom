@@ -334,3 +334,61 @@ test("runAndPersistPipeline supports OpenRouter 3-run classification with cost t
     db.close();
   }
 });
+
+test("runAndPersistPipeline uses free OpenRouter models list with reasoning disabled and $0 cost", async () => {
+  const db = openDatabase(":memory:");
+  try {
+    seedDatabase(db);
+    const seenBodies = [];
+    const mockFetch = async (_url, init) => {
+      seenBodies.push(JSON.parse(init?.body || "{}"));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: "nvidia/nemotron-3.5-lightning:free",
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                event_title: "Gratis OpenRouter test: EU AI-audit",
+                theme: "policies",
+                scores: { gov: 1, zoo: 0, mier: 0, doom: -1 },
+                rationale: "Gratis Nemotron run slaagt."
+              })
+            }
+          }]
+        })
+      };
+    };
+
+    const res = await runAndPersistPipeline(
+      db,
+      { openrouterApiKey: "sk-or-free-key", openrouterModel: "nvidia/nemotron-3.5-lightning:free" },
+      {
+        provider: "auto",
+        trigger: "test_openrouter_free",
+        fetchImpl: mockFetch,
+        articles: [
+          {
+            title: "EU AI Office red-teaming",
+            url: "https://europa.eu/ai-audit-free-test",
+            source_category: "official_policy",
+            published_at: "2026-12-13T08:00:00Z",
+            summary: "Nieuwe auditronde voor frontier modellen."
+          }
+        ]
+      }
+    );
+
+    assert.equal(res.provider, "openrouter");
+    assert.equal(res.events_created, 1);
+    assert.equal(res.total_cost_usd, 0);
+    assert.equal(seenBodies.length, 3);
+    assert.ok(Array.isArray(seenBodies[0].models));
+    assert.ok(seenBodies[0].models.every((m) => m === "openrouter/free" || m.endsWith(":free")));
+    assert.deepEqual(seenBodies[0].reasoning, { enabled: false });
+    assert.equal(seenBodies[0].response_format, undefined);
+  } finally {
+    db.close();
+  }
+});

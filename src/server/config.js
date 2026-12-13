@@ -61,7 +61,7 @@ export function loadConfig(overrides = {}) {
     adminPassword: overrides.adminPassword ?? (env.ADMIN_PASSWORD || "syntrapxl-admin"),
     sessionSecret: overrides.sessionSecret ?? (env.SESSION_SECRET || "change-me-in-production"),
     openrouterApiKey: overrides.openrouterApiKey ?? (env.OPENROUTER_API_KEY || ""),
-    openrouterModel: overrides.openrouterModel ?? (env.OPENROUTER_MODEL || "openrouter/free"),
+    openrouterModel: overrides.openrouterModel ?? (env.OPENROUTER_MODEL || "nvidia/nemotron-3.5-lightning:free"),
     geminiApiKey: overrides.geminiApiKey ?? (env.GEMINI_API_KEY || ""),
     openaiApiKey: overrides.openaiApiKey ?? (env.OPENAI_API_KEY || ""),
     anthropicApiKey: overrides.anthropicApiKey ?? (env.ANTHROPIC_API_KEY || ""),

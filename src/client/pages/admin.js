@@ -315,11 +315,11 @@ export async function renderAdminPage(mainEl) {
           ${lastPipelineSummary ? `
             <div class="gray-card" style="margin-top:14px; border-color:var(--color-green);">
               <strong>Laatste handmatige run:</strong>
-              Provider <span class="mono">${escapeHtml(lastPipelineSummary.provider)}</span> (${escapeHtml(lastPipelineSummary.model || "-")}) ·
-              Opgehaald: <strong class="mono">${lastPipelineSummary.articles_fetched}</strong> ·
-              Gededupliceerd: <strong class="mono">${lastPipelineSummary.articles_deduped}</strong> ·
-              Nieuwe events: <strong class="mono">${lastPipelineSummary.events_created}</strong> ·
-              Bijgewerkt: <strong class="mono">${lastPipelineSummary.events_updated}</strong> ·
+              Provider <span class="mono">${escapeHtml(lastPipelineSummary.provider || "-")}</span> (${escapeHtml(lastPipelineSummary.model || "-")}) ·
+              Opgehaald: <strong class="mono">${lastPipelineSummary.articles_fetched ?? 0}</strong> ·
+              Gededupliceerd: <strong class="mono">${lastPipelineSummary.articles_deduped ?? 0}</strong> ·
+              Nieuwe events: <strong class="mono">${lastPipelineSummary.events_created ?? 0}</strong> ·
+              Bijgewerkt: <strong class="mono">${lastPipelineSummary.events_updated ?? 0}</strong> ·
               Kost: <strong class="mono">$${Number(lastPipelineSummary.total_cost_usd || 0).toFixed(4)}</strong>
               ${lastPipelineSummary.fallback_reason ? `<div style="font-size:12.5px; color:var(--color-amber-ink); margin-top:4px;">Fallback: ${escapeHtml(lastPipelineSummary.fallback_reason)}</div>` : ""}
             </div>
@@ -331,22 +331,35 @@ export async function renderAdminPage(mainEl) {
             <h3 class="display" style="font-size:24px; margin:0 0 8px;">Recente Pipeline Runs</h3>
             <div style="font-size:12.5px; color:var(--color-basic-5); margin-bottom:10px;">
               Scheduler: <strong>${sched.enabled ? "Actief (04:30 CET)" : "Uitgeschakeld"}</strong>
-              ${sched.lastRunAt ? ` · Laatste run: ${escapeHtml(fmtDate(sched.lastRunAt))}` : ""}
+              ${sched.lastRunAt ? ` · Laatste dagelijkse run: ${escapeHtml(fmtDate(sched.lastRunAt))}` : ""}
             </div>
             <table>
-              <thead><tr><th>Type</th><th>Status</th><th>Artikelen / Events</th><th>Kost</th><th>Start</th></tr></thead>
+              <thead><tr><th>Type / Model</th><th>Status</th><th>Artikelen / Events</th><th>Kost</th><th>Start</th></tr></thead>
               <tbody>
                 ${runs.length === 0
                   ? `<tr><td colspan="5" style="color:var(--color-intro-label);">Nog geen runs geregistreerd.</td></tr>`
-                  : runs.map((r) => `
+                  : runs.map((r) => {
+                    let details = {};
+                    try {
+                      details = r.details_json ? JSON.parse(r.details_json) : {};
+                    } catch {
+                      details = {};
+                    }
+                    const providerModel = [details.provider, details.model].filter(Boolean).join(" · ");
+                    return `
                     <tr>
-                      <td class="mono">${escapeHtml(r.run_type)}</td>
+                      <td>
+                        <div class="mono">${escapeHtml(r.run_type)}</div>
+                        ${providerModel ? `<div class="mono" style="font-size:11px; color:var(--color-basic-5);">${escapeHtml(providerModel)}</div>` : ""}
+                        ${details.fallback_reason ? `<div style="font-size:11px; color:var(--color-amber-ink); margin-top:2px;">${escapeHtml(details.fallback_reason)}</div>` : ""}
+                      </td>
                       <td><span class="badge-tag ${r.status === "completed" ? "badge-ok" : "badge-warn"}">${escapeHtml(r.status)}</span></td>
-                      <td class="mono">${r.articles_fetched} art -> ${r.events_created} nieuw</td>
+                      <td class="mono">${r.articles_fetched ?? 0} art -> ${r.events_created ?? 0} nieuw</td>
                       <td class="mono">$${Number(r.total_cost_usd || 0).toFixed(4)}</td>
                       <td class="mono" style="font-size:12px;">${escapeHtml(fmtDate(r.started_at))}</td>
                     </tr>
-                  `).join("")
+                  `;
+                  }).join("")
                 }
               </tbody>
             </table>
@@ -553,8 +566,9 @@ export async function renderAdminPage(mainEl) {
           limit: parseInt(document.getElementById("plLimit").value, 10) || 6,
           usePresetFallback: document.getElementById("plPresetFallback").checked
         });
-        lastPipelineSummary = res;
-        showToast(`Pipeline voltooid: ${res.events_created} nieuw, ${res.events_updated} bijgewerkt.`);
+        const summary = res?.run || res || {};
+        lastPipelineSummary = summary;
+        showToast(`Pipeline voltooid: ${summary.events_created ?? 0} nieuw, ${summary.events_updated ?? 0} bijgewerkt.`);
         await loadOverview();
       } catch (err) {
         showToast(err.message || "Pipeline uitvoeren mislukt.");
