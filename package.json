@@ -1,0 +1,10 @@
+{
+  "name": "pdoom",
+  "private": true,
+  "description": "p-doom.be: teamopdracht Full stack & AI automation developer (SyntraPXL)",
+  "scripts": {
+    "test": "node jeroen/test-engine.js && node --test wesleyVaes/tests/pipeline-api.test.js",
+    "serve": "node wesleyVaes/server.js",
+    "serve:static": "python3 -m http.server 8080"
+  }
+}

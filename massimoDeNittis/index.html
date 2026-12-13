@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="nl-BE">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>p-doom.be | Hoelang houdt de mens de regie over AI?</title>
+<meta name="description" content="Een open, controleerbare risico-indicator over AI. Nieuws gaat erin, een aftelklok komt eruit. Stem mee." />
+<meta property="og:title" content="p-doom.be | Hoelang houdt de mens de regie over AI?" />
+<meta property="og:description" content="Nieuws gaat erin, een aftelklok komt eruit. Stem mee." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Lato:wght@400;700;900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+<a class="skip" href="#klok">Naar de inhoud</a>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="wordmark" href="#klok" aria-label="p-doom.be, naar boven">
+      <span class="wordmark-dot" aria-hidden="true"></span><span>p-doom</span><span class="wordmark-tld">.be</span>
+    </a>
+    <nav class="topnav" aria-label="Hoofdnavigatie">
+      <a href="#scenarios">Scenario's</a>
+      <a href="#motorkap">Onder de motorkap</a>
+      <a href="#nieuws">Nieuws</a>
+    </nav>
+    <a class="btn btn-red btn-sm" href="#stem">Stem mee</a>
+  </div>
+</header>
+
+<main>
+
+  <!-- 1. De klok: één vraag, één getal -->
+  <section id="klok" class="hero">
+    <div class="wrap">
+      <p class="status-pill" id="statusPill"><span class="dot" aria-hidden="true"></span><span id="statusLabel">Status oranje: audit-plicht</span></p>
+      <h1 class="hero-q">Hoelang houdt de mens de regie over AI?</h1>
+
+      <p class="hero-number" aria-live="polite">
+        <span id="t50Big">6,3</span><span class="hero-unit">jaar</span>
+      </p>
+
+      <p class="hero-tick">
+        <span class="mono" id="tick">-</span>
+        <span class="hero-tick-label">tot het mediane kantelpunt, ca. <strong id="t50Year">2032</strong></span>
+      </p>
+
+      <div class="split" id="heroSplit" role="img" aria-label="Verdeling van de vier scenario's"></div>
+      <ul class="split-legend" id="heroLegend"></ul>
+
+      <div class="hero-cta">
+        <a class="btn btn-red btn-lg" href="#stem">Stem mee</a>
+        <a class="btn btn-ghost btn-lg" href="#motorkap">Hoe komt dit getal tot stand?</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Stem: rood, groot, niets anders -->
+  <section id="stem" class="vote">
+    <div class="wrap vote-inner">
+      <p class="kicker kicker-light">De stem van het volk, <span id="voteCount">342</span> stemmen</p>
+      <h2 class="vote-q">Wordt AI het einde van de mensheid?</h2>
+
+      <div class="vote-buttons" id="voteButtons">
+        <button type="button" class="vote-btn vote-ja" data-vote="ja">Ja</button>
+        <button type="button" class="vote-btn vote-nee" data-vote="nee">Nee</button>
+      </div>
+
+      <div class="vote-result" id="voteResult" hidden>
+        <p class="vote-headline" id="voteHeadline"></p>
+        <div class="vote-bar" aria-hidden="true">
+          <div class="vote-bar-ja" id="voteBarJa"></div>
+        </div>
+        <div class="vote-bar-labels mono">
+          <span id="voteJaPct">28%</span><span id="voteNeePct">72%</span>
+        </div>
+        <p class="vote-impact" id="voteImpact"></p>
+        <div class="vote-actions">
+          <button type="button" class="btn btn-white" id="shareBtn">Deel je stem</button>
+          <a class="btn btn-outline-light" href="../jeroen/index.html">Maak je I voted-kaart</a>
+          <button type="button" class="linkish" id="revoteBtn">Stem wijzigen</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Vier toekomsten -->
+  <section id="scenarios" class="section section-light">
+    <div class="wrap">
+      <p class="kicker">Horizon 2026 tot 2036</p>
+      <h2 class="h2">Vier mogelijke toekomsten</h2>
+      <p class="lead">Precies een van de vier gebeurt. Samen tellen ze altijd op tot 100%.</p>
+      <div class="scenario-grid" id="scenarioGrid"></div>
+    </div>
+  </section>
+
+  <!-- 4. Onder de motorkap -->
+  <section id="motorkap" class="section section-dark">
+    <div class="wrap">
+      <p class="kicker kicker-red">Onder de motorkap</p>
+      <h2 class="h2">Zo wordt nieuws een getal</h2>
+      <p class="lead lead-dark">Dit is geen filmpje. Je kijkt naar de echte pipeline van <span class="nobr">p-doom.be</span>, die hier in je browser draait op vijf nieuwsartikels.</p>
+
+      <div class="engine">
+        <ol class="engine-steps" id="engineSteps"></ol>
+        <div class="engine-stage-wrap">
+          <div class="engine-stage" id="engineStage" aria-live="polite"></div>
+          <div class="engine-controls">
+            <button type="button" class="ctrl" id="enginePlay" aria-label="Pauzeren">Pauze</button>
+            <button type="button" class="ctrl" id="engineRestart">Opnieuw</button>
+            <span class="engine-hint" id="engineHint">Klik op een stap om erheen te springen.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Nieuws: kort, alleen wat telt -->
+  <section id="nieuws" class="section section-light">
+    <div class="wrap">
+      <p class="kicker">Laatste gebeurtenissen</p>
+      <h2 class="h2">Wat de klok liet bewegen</h2>
+      <ol class="news" id="newsList"></ol>
+      <p class="more">
+        <a class="btn btn-dark" href="../wesleyVaes/index.html">Alle gebeurtenissen, verloop en methode</a>
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p><strong>p-doom.be</strong> is een project van de cursisten <a href="https://www.syntrapxl.be">Full stack &amp; AI automation developer</a> van SyntraPXL.</p>
+    <p class="footer-note">Geen orakel. Een open en controleerbare indicator die meet hoe nieuws de risicoverdeling verschuift ten opzichte van een vaste startwaarde. Alle formules en LLM-beoordelingen staan op de methodepagina.</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="../wesleyVaes/js/schema.js"></script>
+<script src="../wesleyVaes/js/cox.js"></script>
+<script src="../wesleyVaes/js/pipeline.js"></script>
+<script src="../wesleyVaes/js/seed-data.js"></script>
+<script src="../wesleyVaes/js/api-engine.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

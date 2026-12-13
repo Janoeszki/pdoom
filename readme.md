@@ -32,3 +32,16 @@ I voted (share on socials!!!)
 
 
 
+
+### Massimo - Opgeschoonde versie en audit
+- **Map:** `/massimoDeNittis` ([index.html](massimoDeNittis/index.html), [app.js](massimoDeNittis/app.js), [style.css](massimoDeNittis/style.css))
+- **Wat:** een rustige, opvallende versie met een boodschap per scherm: de klok, de stem, de vier toekomsten, onder de motorkap en het nieuws. Hergebruikt de engine uit `wesleyVaes/js`.
+- **Onder de motorkap:** een animatie die de echte pipeline in de browser draait (ophalen, ontdubbelen, clusteren, 3 LLM-runs, mediaan, klok).
+- **Audit:** zie [docs/04-audit-en-cleanup.md](docs/04-audit-en-cleanup.md).
+
+## Lokaal draaien
+```bash
+npm test                 # alle tests
+npm run serve:static     # open http://localhost:8080/massimoDeNittis/
+npm run serve            # volledige app met API op http://127.0.0.1:3030 (keys in wesleyVaes/.env, zie .env.example)
+```
