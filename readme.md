@@ -85,3 +85,10 @@ I voted (share on socials!!!)
   - **Klasbord & QR (`/stem/{groep}/live`):** offline ISO-18004 QR-generator + downloadbare QR-poster (PNG), eigen stemgroepen aanmaken, live multi-tab sync (`BroadcastChannel`) en klas-simulator.
   - **Schoolvriendelijke anti-spam:** gehashte browser-token, 10-minuten wijzigingsvenster bij tikfout, honeypot, zachte burst-limiet (`60/uur`), en Laravel `POST /api/v1/votes` JSON-contract.
 - **Testen:** `node jeroen/test-engine.js`
+
+### Massimo - Opgeschoonde versie en audit
+- **Map:** `/massimoDeNittis` ([index.html](massimoDeNittis/index.html), [app.js](massimoDeNittis/app.js), [style.css](massimoDeNittis/style.css))
+- **Wat:** een rustige, opvallende versie met een boodschap per scherm: de klok, de stem, de vier toekomsten, onder de motorkap en het nieuws. Hergebruikt de engine uit `wesleyVaes/js`.
+- **Onder de motorkap:** een animatie die de echte pipeline in de browser draait (ophalen, ontdubbelen, clusteren, 3 LLM-runs, mediaan, klok).
+- **Audit:** zie [docs/04-audit-en-cleanup.md](docs/04-audit-en-cleanup.md).
+- **Testen studentarchief:** `npm run test:students`

@@ -793,7 +793,8 @@ test("pipeline.js: auto fallback to simulator without keys, plus mocked Gemini a
   assert.equal(geminiRes.llm_model_used, "gemini-2.5-flash");
   assert.equal(geminiRes.llm_fallback_reason, null);
   assert.equal(geminiCalls.length, 3);
-  assert.ok(geminiCalls[0].url.indexOf("key=test-gemini-key") !== -1);
+  assert.equal(geminiCalls[0].url.indexOf("key="), -1, "Gemini key mag niet in de URL staan");
+  assert.equal(geminiCalls[0].opts.headers["x-goog-api-key"], "test-gemini-key");
   assert.deepEqual(geminiRes.events[0].scores, { gov: 1, zoo: 0, mier: 1, doom: 2 });
   assert.equal(geminiRes.events[0].confidence.agreement, "3/3");
 
@@ -871,7 +872,7 @@ test("api-engine.js & server.js: GET /api/events?live=1, POST /api/pipeline/inge
   assert.equal(resLiveEvents.json.meta.live_fetch.llm_provider_used, "gemini");
   assert.ok(resLiveEvents.json.events.some(function (ev) { return ev.is_live === true; }));
   assert.ok(
-    outboundCalls.some(function (c) { return c.url.indexOf("key=env-secret-gemini-xyz") !== -1; }),
+    outboundCalls.some(function (c) { return c.headers["x-goog-api-key"] === "env-secret-gemini-xyz"; }),
     "expected server GEMINI_API_KEY to be used for live classification"
   );
 
@@ -929,7 +930,7 @@ test("api-engine.js & server.js: GET /api/events?live=1, POST /api/pipeline/inge
   assert.equal(resHeaderGemini.status, 200);
   assert.equal(resHeaderGemini.json.llm_provider_used, "gemini");
   assert.ok(
-    outboundCalls.some(function (c) { return c.url.indexOf("key=header-gemini-key-456") !== -1; }),
+    outboundCalls.some(function (c) { return c.headers["x-goog-api-key"] === "header-gemini-key-456"; }),
     "expected X-Gemini-Api-Key header to be forwarded to Gemini fetchImpl"
   );
 

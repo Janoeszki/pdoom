@@ -1,5 +1,16 @@
+# Geheimen: nooit committen
+.env
+.env.*
+!.env.example
+
+# OS en editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node, build en lokale SQLite-databank
 node_modules/
+npm-debug.log*
 dist/
 data/*.sqlite*
-.env
-.DS_Store

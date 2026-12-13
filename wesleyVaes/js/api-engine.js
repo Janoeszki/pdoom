@@ -51,6 +51,8 @@
     return err;
   }
 
+  var MAX_ARTICLES_PER_BATCH = 60;
+
   // ---------- In-Memory API Engine Factory ----------
 
   // Creates an isolated in-memory API engine backed by PdoomSeedData, PdoomCox, and PdoomPipeline.
@@ -238,6 +240,10 @@
       }
       if (!Array.isArray(payload.articles) || payload.articles.length === 0) {
         throw createValidationError("Ongeldige pipeline-payload: minstens 1 artikel vereist");
+      }
+      // Elke cluster kost 3 LLM-calls: begrens de batch zodat één request de API-key niet leegtrekt.
+      if (payload.articles.length > MAX_ARTICLES_PER_BATCH) {
+        throw createValidationError("Te veel artikelen in één batch (max " + MAX_ARTICLES_PER_BATCH + ")");
       }
 
       var result = await pipeline.runClassificationPipeline({
