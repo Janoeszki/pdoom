@@ -87,23 +87,86 @@ function resolveLlmKeys(req, body) {
   };
 }
 
-// ---------- HTTP Response & Body Helpers ----------
+// ---------- Security Headers & Origin Policy ----------
 
-function sendJson(res, statusCode, payload) {
-  var body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
+// Extra origins die de API mogen aanspreken (komma-gescheiden), bv. "https://p-doom.be".
+// Standaard: geen enkele externe origin. De UI draait same-origin en heeft geen CORS nodig.
+var ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map(function (o) { return o.trim(); })
+  .filter(Boolean);
+
+var SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "DENY",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+};
+
+// CSP voor de HTML-pagina: eigen scripts, Google Fonts en de YouTube-embed, verder niets.
+var HTML_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "frame-src https://www.youtube-nocookie.com",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'"
+].join("; ");
+
+function withSecurityHeaders(headers) {
+  return Object.assign({}, SECURITY_HEADERS, headers || {});
+}
+
+// Geeft de toegestane origin terug, of null wanneer de aanvraag cross-site is en niet op de lijst staat.
+function resolveCorsOrigin(req) {
+  var origin = req && req.headers ? req.headers.origin : undefined;
+  if (!origin) return "";
+  if (ALLOWED_ORIGINS.indexOf(origin) !== -1) return origin;
+  var host = req.headers.host || "";
+  if (origin === "http://" + host || origin === "https://" + host) return "";
+  return null;
+}
+
+// Blokkeert cross-site aanroepen van de API. Zonder deze check kan elke website die een
+// bezoeker opent via <img src> of fetch() de LLM-endpoints aanroepen op kosten van de server-key.
+function isCrossSiteBlocked(req) {
+  if (resolveCorsOrigin(req) === null) return true;
+  var site = req.headers["sec-fetch-site"];
+  if (site === "cross-site" && ALLOWED_ORIGINS.length === 0) return true;
+  return false;
+}
+
+function corsHeaders(req) {
+  var allowed = resolveCorsOrigin(req);
+  if (!allowed) return {};
+  return {
+    "Access-Control-Allow-Origin": allowed,
+    "Vary": "Origin",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Gemini-Api-Key, X-OpenAI-Api-Key"
-  });
+  };
+}
+
+// ---------- HTTP Response & Body Helpers ----------
+
+function sendJson(res, statusCode, payload, extraHeaders) {
+  var body = JSON.stringify(payload);
+  res.writeHead(statusCode, withSecurityHeaders(Object.assign({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  }, extraHeaders || {})));
   res.end(body);
 }
 
 function sendText(res, statusCode, contentType, text) {
-  res.writeHead(statusCode, {
+  res.writeHead(statusCode, withSecurityHeaders({
     "Content-Type": contentType
-  });
+  }));
   res.end(text);
 }
 
@@ -165,6 +228,20 @@ function readJsonBody(req, allowEmpty) {
 
 // ---------- Static File Handler ----------
 
+var PUBLIC_PATH_PATTERNS = [
+  /^\/$/,
+  /^\/index\.html$/,
+  /^\/js\/[a-z0-9][a-z0-9-]*\.js$/,
+  /^\/(img|assets)\/[a-z0-9][a-z0-9._-]*\.(png|jpe?g|svg|ico)$/
+];
+
+function isPublicPath(p) {
+  for (var i = 0; i < PUBLIC_PATH_PATTERNS.length; i += 1) {
+    if (PUBLIC_PATH_PATTERNS[i].test(p)) return true;
+  }
+  return false;
+}
+
 function serveStatic(req, res, staticRoot) {
   var rawPath = (req.url || "/").split("?")[0].split("#")[0];
   var decodedPath;
@@ -189,6 +266,13 @@ function serveStatic(req, res, staticRoot) {
     }
   }
 
+  // Alleen publieke bestanden serveren. Zonder deze allowlist waren .env, server.js en
+  // tests/ gewoon op te vragen via de browser (GET /.env lekte de API-keys).
+  if (!isPublicPath(decodedPath)) {
+    sendText(res, 404, "text/plain; charset=utf-8", "Niet gevonden");
+    return;
+  }
+
   var relPath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
   var targetPath = path.resolve(staticRoot, relPath);
 
@@ -211,7 +295,13 @@ function serveStatic(req, res, staticRoot) {
         sendText(res, 500, "text/plain; charset=utf-8", "Leesfout");
         return;
       }
-      res.writeHead(200, { "Content-Type": contentType });
+      var headers = { "Content-Type": contentType };
+      if (ext === ".html") headers["Content-Security-Policy"] = HTML_CSP;
+      res.writeHead(200, withSecurityHeaders(headers));
+      if (req.method === "HEAD") {
+        res.end();
+        return;
+      }
       res.end(data);
     });
   });
@@ -244,15 +334,19 @@ function createServer(options) {
     var pathname = urlObj.pathname;
 
     if (pathname.indexOf("/api/") === 0) {
+      if (isCrossSiteBlocked(req)) {
+        sendJson(res, 403, { error: "Cross-site aanroep geweigerd" });
+        return;
+      }
+
       if (method === "OPTIONS") {
-        res.writeHead(204, {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, X-Gemini-Api-Key, X-OpenAI-Api-Key"
-        });
+        res.writeHead(204, withSecurityHeaders(corsHeaders(req)));
         res.end();
         return;
       }
+
+      var cors = corsHeaders(req);
+      var reply = function (code, payload) { sendJson(res, code, payload, cors); };
 
       try {
         if (method === "GET" && pathname === "/api/events") {
@@ -296,26 +390,26 @@ function createServer(options) {
               llm_fallback_reason: ingestResult.llm_fallback_reason || null,
               fetched_at: ingestResult.live_fetch ? ingestResult.live_fetch.fetched_at : null
             };
-            sendJson(res, 200, eventsResp);
+            reply(200, eventsResp);
             return;
           }
 
-          sendJson(res, 200, engine.getEvents({ q: q, theme: theme, driver: driver, period: period }));
+          reply(200, engine.getEvents({ q: q, theme: theme, driver: driver, period: period }));
           return;
         }
 
         if (method === "GET" && pathname === "/api/dashboard") {
-          sendJson(res, 200, engine.getDashboard());
+          reply(200, engine.getDashboard());
           return;
         }
 
         if (method === "GET" && pathname === "/api/timeline") {
-          sendJson(res, 200, engine.getTimeline());
+          reply(200, engine.getTimeline());
           return;
         }
 
         if (method === "GET" && pathname === "/api/schema") {
-          sendJson(res, 200, engine.getSchema());
+          reply(200, engine.getSchema());
           return;
         }
 
@@ -323,7 +417,7 @@ function createServer(options) {
           var baseConfig = typeof engine.getConfig === "function"
             ? engine.getConfig()
             : { live_sources: [], default_models: { gemini: "gemini-2.5-flash", openai: "gpt-4o-mini" } };
-          sendJson(res, 200, {
+          reply(200, {
             has_server_gemini_key: Boolean(readNonEmptyString(process.env.GEMINI_API_KEY)),
             has_server_openai_key: Boolean(readNonEmptyString(process.env.OPENAI_API_KEY)),
             live_sources: baseConfig.live_sources,
@@ -334,14 +428,14 @@ function createServer(options) {
 
         if (method === "POST" && pathname === "/api/votes") {
           var voteBody = await readJsonBody(req);
-          sendJson(res, 200, engine.postVote(voteBody));
+          reply(200, engine.postVote(voteBody));
           return;
         }
 
         if (method === "POST" && pathname === "/api/pipeline/ingest") {
           var ingestBody = await readJsonBody(req, true);
           if (!ingestBody || typeof ingestBody !== "object" || Array.isArray(ingestBody)) {
-            sendJson(res, 400, { error: "Ongeldige ingest-payload: JSON-object vereist" });
+            reply(400, { error: "Ongeldige ingest-payload: JSON-object vereist" });
             return;
           }
           var ingestKeys = resolveLlmKeys(req, ingestBody);
@@ -352,7 +446,7 @@ function createServer(options) {
             fetchImpl: fetchImpl
           });
           var liveIngestRes = await engine.ingestLiveNews(ingestPayload);
-          sendJson(res, 200, liveIngestRes);
+          reply(200, liveIngestRes);
           return;
         }
 
@@ -369,20 +463,26 @@ function createServer(options) {
           }
 
           var pipelineResult = await engine.classifyArticles(classifyPayload);
-          sendJson(res, 200, pipelineResult);
+          reply(200, pipelineResult);
           return;
         }
 
         if (method === "POST" && pathname === "/api/pipeline/reset") {
-          sendJson(res, 200, engine.reset());
+          reply(200, engine.reset());
           return;
         }
 
-        sendJson(res, 404, { error: "API-endpoint niet gevonden" });
+        reply(404, { error: "API-endpoint niet gevonden" });
         return;
       } catch (err) {
         var status = err && (err.statusCode || err.status) ? (err.statusCode || err.status) : 500;
-        sendJson(res, status, { error: err && err.message ? err.message : "Interne serverfout" });
+        if (status >= 500) {
+          // Interne details (stacktraces, upstream-fouten) enkel in de serverlog, niet naar de client.
+          console.error("[api] " + method + " " + pathname + ":", err);
+          reply(500, { error: "Interne serverfout" });
+          return;
+        }
+        reply(status, { error: err && err.message ? err.message : "Ongeldige aanvraag" });
         return;
       }
     }
@@ -401,9 +501,11 @@ function createServer(options) {
 
 if (require.main === module) {
   var port = Number(process.env.PORT) || 3030;
+  // Standaard enkel lokaal bereikbaar. Zet HOST=0.0.0.0 bewust wanneer je in een klas-netwerk demonstreert.
+  var host = process.env.HOST || "127.0.0.1";
   var server = createServer();
-  server.listen(port, function () {
-    console.log("p-doom.be API & UI server actief op http://localhost:" + port);
+  server.listen(port, host, function () {
+    console.log("p-doom.be API & UI server actief op http://" + (host === "0.0.0.0" ? "localhost" : host) + ":" + port);
   });
 }
 

@@ -772,7 +772,7 @@
       if (provider === "gemini") {
         const geminiModel = model || "gemini-2.5-flash";
         const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
-          encodeURIComponent(geminiModel) + ":generateContent?key=" + encodeURIComponent(apiKey);
+          encodeURIComponent(geminiModel) + ":generateContent";
         const body = {
           contents: [
             {
@@ -787,9 +787,10 @@
           }
         };
 
+        // Key gaat in een header, niet in de URL: URL's belanden in proxy- en serverlogs.
         const res = await fetchFn(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify(body)
         });
         if (!res.ok) {
