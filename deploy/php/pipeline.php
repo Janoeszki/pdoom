@@ -326,22 +326,30 @@ function pdoom_parse_llm_json(string $rawText): ?array
     return null;
 }
 
-function pdoom_run_llm_three_runs(array $config, array $articles, string $theme, ?string $preferredProvider = null): array
+function pdoom_resolve_provider(array $config, ?string $preferredProvider = null): string
 {
     $provider = strtolower(trim((string) ($preferredProvider ?? '')));
-    if ($provider === '' || $provider === 'auto') {
-        if ($config['openrouterApiKey'] !== '') {
-            $provider = 'openrouter';
-        } elseif ($config['geminiApiKey'] !== '') {
-            $provider = 'gemini';
-        } elseif ($config['openaiApiKey'] !== '') {
-            $provider = 'openai';
-        } elseif ($config['anthropicApiKey'] !== '') {
-            $provider = 'anthropic';
-        } else {
-            $provider = 'simulator';
-        }
+    if ($provider !== '' && $provider !== 'auto') {
+        return $provider;
     }
+    if ($config['openrouterApiKey'] !== '') {
+        return 'openrouter';
+    }
+    if ($config['geminiApiKey'] !== '') {
+        return 'gemini';
+    }
+    if ($config['openaiApiKey'] !== '') {
+        return 'openai';
+    }
+    if ($config['anthropicApiKey'] !== '') {
+        return 'anthropic';
+    }
+    return 'simulator';
+}
+
+function pdoom_run_llm_three_runs(array $config, array $articles, string $theme, ?string $preferredProvider = null): array
+{
+    $provider = pdoom_resolve_provider($config, $preferredProvider);
 
     if ($provider === 'simulator') {
         return [
@@ -574,8 +582,8 @@ function pdoom_run_and_persist_pipeline(PDO $db, array $config, array $options =
     $eventsCreated = 0;
     $eventsUpdated = 0;
     $totalCost = 0.0;
-    $providerUsed = 'simulator';
-    $modelUsed = 'pdoom-simulator-v1';
+    $providerUsed = pdoom_resolve_provider($config, $preferredProvider);
+    $modelUsed = 'geen nieuwe artikelen';
     $fallbackReason = null;
     $createdEvents = [];
 
