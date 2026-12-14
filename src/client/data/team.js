@@ -225,7 +225,7 @@ export const TEAM_MEMBERS = [
     initials: "WV",
     role: "Cursist",
     track: "Full stack & AI automation developer · SyntraPXL",
-    accent: "#0a3ee7",
+    accent: "#1038BC",
     linkedinUrl: "https://www.linkedin.com/in/wesleyvaes404/",
     focus: "Thema 1: Live Nieuws-pipeline, 72u-Clustering & 3-run LLM-classificatie",
     bio: "Cursist Full stack & AI automation developer bij SyntraPXL en hoofdarchitect van Thema 1 (Nieuwsbericht search & LLM-classificatie). Bouwde de volledige nieuws-ingest, 72u-clustering en strikte 3-run JSON-beoordeling.",
